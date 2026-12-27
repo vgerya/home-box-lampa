@@ -38,7 +38,8 @@ export function createDiscovery(platform: Platform, http: Http, settings: () => 
 
     // 1. addresses used before; this device by its LAN address (other devices can use that one), then localhost
     const s = settings();
-    const known: [Kind, string, number][] = [['torrserver', s.torrserverUrl, 8090], ['qbittorrent', s.qbitUrl, 8080]];
+    const known: [Kind, string, number][] = [['qbittorrent', s.qbitUrl, 8080]];
+    s.servers.forEach((x) => known.unshift(['torrserver', x.url, 8090]));
     s.indexers.forEach((i) => { if (i.kind === 'jackett' || i.kind === 'prowlarr') known.push([i.kind, i.url, i.kind === 'jackett' ? 9117 : 9696]); });
     known.forEach(([k, url, port]) => {
       const e = endpoint(url, port);

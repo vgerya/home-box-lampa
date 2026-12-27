@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import qrcode from 'qrcode-generator';
 import type { DeviceCode, Found, Settings } from '../core/types';
+import { sameServer } from '../core/servers';
 import { Bar, Btn, Field } from './components';
 import { Icon } from './icons';
 import { focusEl, isKb } from './nav';
@@ -21,14 +22,19 @@ export function Qr({ text }: { text: string }) {
 const KIND: Record<Found['kind'], string> = { torrserver: 'TorrServer', jackett: 'Jackett', prowlarr: 'Prowlarr', qbittorrent: 'qBittorrent', homebox: 'Хоум Бокс' };
 const norm = (u: string) => u.replace(/\/+$/, '').toLowerCase();
 export function applied(f: Found, s: Settings): boolean {
-  if (f.kind === 'torrserver') return norm(s.torrserverUrl) === norm(f.url);
+  if (f.kind === 'torrserver') return s.servers.some((x) => sameServer(x.url, f.url));
   if (f.kind === 'qbittorrent') return norm(s.qbitUrl) === norm(f.url);
   return s.indexers.some((i) => norm(i.url) === norm(f.url));
 }
 export function apply(f: Found) {
   const s = core.settings.get();
-  if (f.kind === 'torrserver') core.settings.set({ torrserverUrl: f.url });
-  else if (f.kind === 'qbittorrent') core.settings.set({ qbitUrl: f.url });
+  if (f.kind === 'torrserver') {
+    // found servers join the list; the one in use changes only if there was none
+    const had = core.servers.active();
+    const x = core.servers.add({ url: f.url });
+    toast(had ? `«${x.name}» добавлен в список серверов` : 'TorrServer подключён', 'ok');
+    return;
+  } else if (f.kind === 'qbittorrent') core.settings.set({ qbitUrl: f.url });
   else if (f.kind === 'jackett' || f.kind === 'prowlarr') core.settings.set({ indexers: s.indexers.concat({ id: f.kind + '-' + Date.now().toString(36), kind: f.kind, name: KIND[f.kind], url: f.url, apiKey: '', enabled: true }) });
   toast(f.kind === 'jackett' || f.kind === 'prowlarr' ? `${KIND[f.kind]} добавлен. Осталось вписать API-ключ` : `${KIND[f.kind]} подключён`, 'ok');
 }

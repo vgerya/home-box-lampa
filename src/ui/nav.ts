@@ -5,6 +5,7 @@
 //  data-left/right selector of the group that key leads to when nothing is directly beside
 //  data-snap       (inside a y-scroller) section top is aligned to the scroller top
 //  data-k          stable key, lets focus survive a re-render that replaces the node
+//  data-wait       never the first focus of a screen while its content is loading
 type Dir = 'left' | 'right' | 'up' | 'down';
 const F = '[data-f]:not([disabled])';
 const last = new WeakMap<Element, { el: HTMLElement; key: string; rect: ClientRect }>();
@@ -163,7 +164,8 @@ export function ensureFocus(force = false): boolean {
     let bd = 1e9;
     all(sc).forEach((e) => { const r = e.getBoundingClientRect(); const d = Math.abs(r.top - m.rect.top) * 2 + Math.abs(r.left - m.rect.left); if (r.width && d < bd) { bd = d; t = e; } });
   }
-  if (!t) t = all(sc).filter((e) => visible(e) && (force || e.dataset.k !== 'back'))[0] || null; // a lone Back button waits for the content
+  // a lone Back button, or anything marked data-wait (a header switcher), waits for the content
+  if (!t) t = all(sc).filter((e) => visible(e) && (force || (e.dataset.k !== 'back' && e.dataset.wait == null)))[0] || null;
   if (!t && force && !modals.length) { const b = document.querySelector('[data-bar]'); t = b && (b.querySelector<HTMLElement>('[data-current]') || all(b)[0]); }
   if (!t) return false;
   focusEl(t, kb || always, true);

@@ -5,6 +5,7 @@ import { needTorrserver, playLocal } from '../play';
 import { router } from '../router';
 import { core, toast, useActive, useSettings } from '../store';
 import { cx, errText, eta, size, speed } from '../util';
+import { Failover, ServerSwitch, serverTrouble, useActiveId } from '../servers';
 
 /** Polls only while the screen is on top and the page is visible. */
 function usePoll<T>(fn: () => Promise<T>, ms: number, on: boolean) {
@@ -29,11 +30,11 @@ const goConnect = () => router.root('settings', 'connect');
 const act = (p: Promise<unknown>, tick: () => void, ok?: string) => { p.then(() => { if (ok) toast(ok); tick(); }, (e) => toast(errText(e), 'bad')); };
 
 export function Downloads() {
-  const [tab, setTab] = useState('q');
+  const [tab, setTab] = useState('q'), sid = useActiveId();
   return (
-    <Screen cls="downloads"><Head title="Загрузки" />
+    <Screen cls="downloads"><Head title="Загрузки"><ServerSwitch /></Head>
       <Tabs label="Где искать" value={tab} onPick={setTab} opts={[{ v: 'q', label: 'Скачанное в qBittorrent' }, { v: 't', label: 'Торренты в TorrServer' }]} />
-      {tab === 'q' ? <Qbit /> : <Torr />}<div class="home-end" />
+      {tab === 'q' ? <Qbit /> : <Torr key={sid} />}<div class="home-end" />
     </Screen>
   );
 }
@@ -46,7 +47,7 @@ function Qbit() {
   if (!data.length) return <Empty icon="download" title="Загрузок пока нет" text="Откройте фильм, выберите торрент и нажмите «Скачать»."><Btn kind="primary" af onClick={() => router.root('home')}>Выбрать фильм</Btn></Empty>;
   const watch = async (d: Download) => {
     if (d.state === 'done' && core.downloads.localFiles) { const l = await core.downloads.localFiles(d).catch(() => []); if (l.length) { playLocal(l, d); return; } }
-    if (needTorrserver()) return; core.downloads.play(d).then((hash) => router.push({ name: 'files', title: d.card ? d.card.title : d.name, hash, card: d.card }), (e) => toast(errText(e), 'bad'));
+    if (needTorrserver()) return; core.downloads.play(d).then((hash) => router.push({ name: 'files', title: d.card ? d.card.title : d.name, hash, card: d.card }), (e) => serverTrouble(errText(e), () => { void watch(d); }));
   };
   const del = (d: Download) => confirm('Удалить загрузку?', d.name, [
     { label: 'Убрать из списка, файлы оставить', run: () => act(core.downloads.remove(d.hash, false), tick, 'Убрано из списка, файлы на месте') },
@@ -71,7 +72,7 @@ function Torr() {
   const active = useActive(), set = useSettings();
   const { data, err, tick } = usePoll<TorrStatus[]>(() => core.torrserver.list(), 5000, active && !!set.torrserverUrl);
   if (!set.torrserverUrl) return <Empty title="TorrServer не подключён" text="Здесь появятся торренты, которые вы уже открывали."><Btn kind="primary" icon="wifi" af onClick={goConnect}>Подключить</Btn></Empty>;
-  if (!data) return err ? <Fail title="TorrServer не отвечает" error={err} onRetry={tick}><Btn icon="gear" onClick={goConnect}>Подключения</Btn></Fail> : <Loading text="Спрашиваем TorrServer" />;
+  if (!data) return err ? <Fail title={/^Неверный пароль/.test(err) ? 'Неверный пароль' : 'TorrServer не отвечает'} error={err} onRetry={tick}><Failover verb="Открыть" onSwitched={() => undefined} /><Btn icon="gear" onClick={goConnect}>Подключения</Btn></Fail> : <Loading text="Спрашиваем TorrServer" />;
   if (!data.length) return <Empty title="В TorrServer пусто" text="Торрент появится здесь после первого «Смотреть»."><Btn kind="primary" af onClick={() => router.root('home')}>Выбрать фильм</Btn></Empty>;
   return <>{err && <p class="srcerr static">Связь с TorrServer прервалась: {err}. Показаны последние данные.</p>}<div class="dlist" role="list">{data.map((t) => (
     <div class="dl" role="listitem" key={t.hash}><span class="dl-p"><Img src={t.poster} /></span>

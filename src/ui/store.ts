@@ -28,7 +28,7 @@ let lastCat = '';
 
 export const useForce = () => useReducer<number, void>((n) => n + 1, 0)[1] as () => void;
 export function useLayout(): Layout { const f = useForce(); useEffect(() => { layoutSubs.add(f); return () => { layoutSubs.delete(f); }; }, []); return ui.layout; }
-export function useCore(ev: 'settings' | 'library' | 'sync') { const f = useForce(); useEffect(() => core.on(ev, () => f()), [ev]); }
+export function useCore(ev: 'settings' | 'library' | 'sync' | 'servers') { const f = useForce(); useEffect(() => core.on(ev, () => f()), [ev]); }
 export function useSettings(): Settings { useCore('settings'); return core.settings.get(); }
 
 /** false while a screen is kept mounted underneath another one */

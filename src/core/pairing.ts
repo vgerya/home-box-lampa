@@ -23,7 +23,7 @@ export function createPairing(platform: Platform, http: Http, settings: Settings
       const ip = (await platform.localIps().catch((): string[] => [])).filter(isPrivateIp)[0];
       const o = JSON.parse(settings.exportJson()) as { settings: Partial<Settings> };
       const s = o.settings;
-      s.torrserverUrl = toLan(s.torrserverUrl || '', ip, 8090);
+      s.servers = (s.servers || []).map((x) => ({ ...x, url: toLan(x.url, ip, 8090) })).filter((x) => x.url);
       s.qbitUrl = toLan(s.qbitUrl || '', ip, 8080);
       s.indexers = (s.indexers || []).map((i) => ({ ...i, url: toLan(i.url, ip, i.kind === 'jackett' ? 9117 : i.kind === 'prowlarr' ? 9696 : 8090) }));
       // values this device does not have must not erase the ones on the other device

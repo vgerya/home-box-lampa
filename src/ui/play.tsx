@@ -6,6 +6,7 @@ import { ensureFocus, suspend } from './nav';
 import { router } from './router';
 import { core, dialog, toast } from './store';
 import { errText, isAbort, speed, videos, watched } from './util';
+import { Failover } from './servers';
 
 export interface Source { link?: string; hash: string; card?: Card; title: string }
 
@@ -140,7 +141,7 @@ function Resuming({ e, link, close }: { e: HistoryEntry; link: string; close: ()
       <Lamp lit={err ? 0 : 0.5} cls={err ? 'big' : 'big breathe'} />
       <h2>{err ? 'Торрент не открылся' : e.card.title}</h2>
       <p>{err || (s ? `Подключаемся: пиров ${s.peers}, ${speed(s.downSpeed)}` : 'Открываем тот же торрент')}</p>
-      <div class="acts mid">{err && <Btn kind="primary" af onClick={() => { close(); router.push({ name: 'torrents', card: e.card, season: e.season, episode: e.episode }); }}>Выбрать другой торрент</Btn>}<Btn kind="plain" onClick={close}>{err ? 'Закрыть' : 'Отмена'}</Btn></div>
+      <div class="acts mid">{err && <Failover onSwitched={() => { close(); resume(e); }} />}{err && <Btn kind="primary" af onClick={() => { close(); router.push({ name: 'torrents', card: e.card, season: e.season, episode: e.episode }); }}>Выбрать другой торрент</Btn>}<Btn kind="plain" onClick={close}>{err ? 'Закрыть' : 'Отмена'}</Btn></div>
     </Modal>
   );
 }

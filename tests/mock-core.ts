@@ -63,13 +63,15 @@ function torrents(c: T.Card): T.TorrentResult[] {
   return out;
 }
 
-export interface MockOpts { layout?: 'tv' | 'phone' | 'desk'; empty?: boolean; fail?: boolean; fast?: boolean }
+export interface MockOpts { layout?: 'tv' | 'phone' | 'desk'; empty?: boolean; fail?: boolean; fast?: boolean; down?: boolean }
 export function createMockCore(o: MockOpts): T.Core & { log: string[] } {
   speedK = o.fast ? 0.15 : 1;
-  const log: string[] = [], subs: Record<string, (() => void)[]> = { settings: [], library: [], sync: [] };
+  const log: string[] = [], subs: Record<string, (() => void)[]> = { settings: [], library: [], sync: [], servers: [] };
   const emit = (e: string) => subs[e].forEach((f) => f());
   let st: T.Settings = {
-    language: 'ru-RU', region: 'RU', tmdbKey: o.empty ? '' : 'mock', tmdbProxy: '', omdbKey: '', torrserverUrl: o.empty ? '' : 'http://192.168.1.20:8090', torrserverUser: '', torrserverPass: '',
+    language: 'ru-RU', region: 'RU', tmdbKey: o.empty ? '' : 'mock', tmdbProxy: '', omdbKey: '', torrserverUrl: '', torrserverUser: '', torrserverPass: '',
+    servers: o.empty ? [] : [{ id: 'home', name: 'Дом', url: 'http://192.168.1.20:8090', user: '', pass: '' }, { id: 'router', name: 'Роутер', url: 'http://192.168.1.1:8090', user: 'admin', pass: 'x' }, { id: 'dacha', name: 'Дача', url: 'http://10.8.0.5:8090', user: '', pass: '' }],
+    activeServer: 'home', offServers: [],
     indexers: [{ id: 'ia', kind: 'archive', name: 'Internet Archive', url: '', apiKey: '', enabled: true }].concat(o.empty ? [] : [{ id: 'j1', kind: 'jackett', name: 'Мой Jackett', url: 'http://192.168.1.20:9117', apiKey: 'mock', enabled: true }] as any) as T.Settings['indexers'],
     qbitUrl: o.empty ? '' : 'http://192.168.1.20:8080', qbitUser: 'admin', qbitPass: '', qbitCategory: 'homebox', playlists: o.empty ? [] : [{ id: 'pl', name: 'Домашний список', url: 'http://192.168.1.20/tv.m3u' }],
     player: 'internal', preferQuality: o.empty ? '' : '2160p', preferVoice: o.empty ? '' : 'Полярная звезда', googleClientId: '', googleClientSecret: '', syncEnabled: false,
@@ -93,6 +95,34 @@ export function createMockCore(o: MockOpts): T.Core & { log: string[] } {
     { hash: 'd2', name: 'Ночной экспресс / Сезон 1 / Серии 1-10 из 10 WEB-DL 1080p', progress: 0.08, size: 41 * GB, downSpeed: 0, upSpeed: 0, seeds: 0, peers: 0, ratio: 0, state: 'paused', card: CARDS[5] },
     { hash: 'd3', name: 'Лес помнит (2026) BDRip 1080p', progress: 1, size: 12.8 * GB, downSpeed: 0, upSpeed: 2.4e6, seeds: 0, peers: 4, ratio: 1.7, state: 'done', card: CARDS[7] },
     { hash: 'd4', name: 'field.of.silence.2021.720p', progress: 0.63, size: 3 * GB, downSpeed: 0, upSpeed: 0, seeds: 0, peers: 0, ratio: 0, state: 'error' }];
+  // o.down: the home server is down, the router answers; the summer house is always down
+  const HEALTH: Record<string, T.ServerHealth> = {
+    home: o.down ? { state: 'offline', message: 'Нет связи: TorrServer «Дом» недоступен по адресу 192.168.1.20:8090. Проверьте, что он запущен и устройства в одной сети', at: 0 } : { state: 'online', message: 'В сети', latency: 18, version: 'MatriX.137', at: 0 },
+    router: { state: 'online', message: 'В сети', latency: 42, version: 'MatriX.135', at: 0 },
+    dacha: { state: 'offline', message: 'Нет связи: TorrServer «Дача» недоступен по адресу 10.8.0.5:8090', at: 0 },
+  };
+  const health: Record<string, T.ServerHealth> = {};
+  const activeSrv = () => { const on = st.servers.filter((x) => st.offServers.indexOf(x.id) < 0 && x.url); return on.filter((x) => x.id === st.activeServer)[0] || on[0] || null; };
+  const view = (x: T.TServer): T.ServerView => ({ ...x, active: !!activeSrv() && activeSrv()!.id === x.id, enabled: st.offServers.indexOf(x.id) < 0, local: /localhost|127\./.test(x.url) });
+  const get = (): T.Settings => { const a = activeSrv(); return { ...st, torrserverUrl: a ? a.url : '', torrserverUser: a ? a.user : '', torrserverPass: a ? a.pass : '' }; };
+  const setS = (p: Partial<T.Settings>) => {
+    const q = { ...p };
+    if (q.torrserverUrl !== undefined && !activeSrv()) { q.servers = st.servers.concat({ id: 's' + st.servers.length, name: 'TorrServer', url: q.torrserverUrl, user: '', pass: '' }); }
+    delete q.torrserverUrl; delete q.torrserverUser; delete q.torrserverPass;
+    st = { ...st, ...q }; log.push('set ' + Object.keys(p).join()); emit('settings');
+  };
+  const down = () => { const a = activeSrv(); const h = a && (health[a.id] || HEALTH[a.id]); if (a && h && h.state === 'offline') { health[a.id] = { ...h, at: Date.now() }; emit('servers'); throw new Error(h.message); } };
+  const servers: T.Core['servers'] = {
+    list: () => st.servers.map(view), active: () => { const a = activeSrv(); return a ? view(a) : null; },
+    setActive: (id) => setS({ activeServer: id, offServers: st.offServers.filter((x) => x !== id) }),
+    add: (p) => { const same = st.servers.filter((x) => x.url.replace(/\/+$/, '') === p.url.replace(/\/+$/, ''))[0]; if (same) return view(same); const x = { id: 'n' + Date.now().toString(36), name: p.name || 'TorrServer ' + p.url.replace(/^https?:\/\//, '').split(':')[0], url: p.url, user: p.user || '', pass: p.pass || '' }; setS({ servers: st.servers.concat(x) }); return view(x); },
+    update: (id, p) => setS({ servers: st.servers.map((x) => (x.id === id ? { ...x, ...p } : x)) }),
+    remove: (id) => setS({ servers: st.servers.filter((x) => x.id !== id) }),
+    setEnabled: (id, on) => setS({ offServers: on ? st.offServers.filter((x) => x !== id) : st.offServers.concat(id) }),
+    check: async (id) => { await wait(id === 'dacha' ? 1500 : 400); const h = { ...(HEALTH[id] || { state: 'online', message: 'В сети', latency: 25, version: 'MatriX.137' }), at: Date.now() } as T.ServerHealth; health[id] = h; emit('servers'); return h; },
+    health: (id) => health[id],
+    alternative: async (except) => { const c = st.servers.filter((x) => x.id !== except && st.offServers.indexOf(x.id) < 0); const r = await Promise.all(c.map((x) => servers.check(x.id).then((h) => ({ x, h })))); const ok = r.filter((y) => y.h.state === 'online').sort((a, b) => (a.h.latency || 0) - (b.h.latency || 0))[0]; return ok ? { server: view(ok.x), health: ok.h } : null; },
+  };
   const okT = (info: string) => async (): Promise<T.TestResult> => { await wait(700); return { ok: true, info }; };
   const platform: T.Platform = {
     id: o.layout === 'tv' ? 'tizen' : o.layout === 'phone' ? 'android' : 'web', deviceName: o.layout === 'tv' ? 'Телевизор в гостиной' : o.layout === 'phone' ? 'Телефон' : 'MacBook',
@@ -102,7 +132,8 @@ export function createMockCore(o: MockOpts): T.Core & { log: string[] } {
   };
   return {
     log, platform,
-    settings: { get: () => st, set: (p) => { st = { ...st, ...p }; log.push('set ' + Object.keys(p).join()); emit('settings'); }, exportJson: () => JSON.stringify(st), importJson: (s) => { const x = JSON.parse(s); st = { ...st, ...x }; emit('settings'); } },
+    servers,
+    settings: { get, set: setS, exportJson: () => JSON.stringify(st), importJson: (s) => { const x = JSON.parse(s); st = { ...st, ...x }; emit('settings'); } },
     on: (e, cb) => { subs[e].push(cb); return () => { subs[e] = subs[e].filter((f) => f !== cb); }; },
     catalog: {
       source: () => (st.tmdbKey ? 'tmdb' : 'cinemeta'),
@@ -118,9 +149,9 @@ export function createMockCore(o: MockOpts): T.Core & { log: string[] } {
     },
     torrents: { search: async (x) => { await guard(900); return { results: o.empty ? [] : torrents(x.card).filter((r) => !x.season || r.info.seasons.indexOf(x.season) >= 0), errors: [{ source: 'Домашний индекс', message: 'нет ответа за 15 секунд' }] }; }, test: okT('Отвечает, индексаторов: 6'), directPlay: async (r, card) => { await wait(400); return [{ url: 'https://archive.org/download/x/film.mp4', title: card ? card.title : r.title, card }]; } },
     torrserver: {
-      test: okT('Версия MatriX.134'), add: async (l) => { await wait(300); tick = 0; return l.replace('magnet:?xt=urn:btih:', '').replace('&tv=1', 'tv'); }, status: async (h) => status(h, ++tick > 6 ? 6 : tick),
+      test: okT('Версия MatriX.134'), add: async (l) => { await wait(300); down(); tick = 0; return l.replace('magnet:?xt=urn:btih:', '').replace('&tv=1', 'tv'); }, status: async (h) => status(h, ++tick > 6 ? 6 : tick),
       waitFiles: async (h, cb, sig) => { for (let k = 1; k < 4; k++) { await wait(700); if (sig && sig.aborted) { const e = new Error('Aborted'); e.name = 'AbortError'; throw e; } if (cb) cb(status(h, k)); } return status(h, 4); },
-      streamUrl: (h, f) => 'http://192.168.1.20:8090/stream?link=' + h + '&index=' + f.index + '&play', preload: async () => { await wait(6000); }, list: async () => { await wait(200); return ts.map((h) => status(h, 4)); }, remove: async (h) => { ts = ts.filter((x) => x !== h); }, boost: okT('Кэш 256 МБ, 200 соединений'),
+      streamUrl: (h, f) => 'http://192.168.1.20:8090/stream?link=' + h + '&index=' + f.index + '&play', preload: async () => { await wait(6000); }, list: async () => { await wait(200); down(); return ts.map((h) => status(h, 4)); }, remove: async (h) => { ts = ts.filter((x) => x !== h); }, boost: okT('Кэш 256 МБ, 200 соединений'),
     },
     downloads: { test: okT('qBittorrent 5.1'), add: async () => { await wait(500); }, list: async () => { await wait(200); if (o.fail) throw new Error('192.168.1.20:8080 не отвечает'); dl = dl.map((d) => (d.state === 'downloading' ? { ...d, progress: Math.min(1, d.progress + 0.004), downSpeed: 28e6 + Math.random() * 6e6 } : d)); return dl; }, files: async (h) => status(h, 4).files, pause: async (h) => { dl = dl.map((d) => (d.hash === h ? { ...d, state: 'paused', downSpeed: 0 } : d)); }, resume: async (h) => { dl = dl.map((d) => (d.hash === h ? { ...d, state: 'downloading' } : d)); }, remove: async (h, f) => { log.push('remove ' + h + ' files=' + f); dl = dl.filter((d) => d.hash !== h); }, play: async (d) => { await wait(400); return d.hash; }, boost: okT('Ограничения сняты, 500 соединений') },
     channels: { list: async () => { await guard(500); const g = ['Новости', 'Кино', 'Музыка', 'Детские', 'Природа', 'Спорт']; return st.playlists.length ? Array.from({ length: 640 }, (_, i) => ({ id: 'c' + i, name: ['Маяк', 'Север', 'Парус', 'Горизонт', 'Лампа', 'Причал', 'Окно', 'Компас'][i % 8] + ' ' + (1 + (i >> 3)), group: g[i % 6], url: 'http://192.168.1.20/live/' + i })) : []; } },
@@ -132,6 +163,6 @@ export function createMockCore(o: MockOpts): T.Core & { log: string[] } {
     },
     sync: { status: () => sync, connect: async (cb, sig) => { await wait(500); cb({ userCode: 'KXTR-MVQZ', verificationUrl: 'https://www.google.com/device', expiresAt: Date.now() + 900000 }); await new Promise<void>((ok, no) => { const t = setTimeout(ok, 9000); if (sig) sig.addEventListener('abort', () => { clearTimeout(t); const e = new Error('Aborted'); e.name = 'AbortError'; no(e); }); }); sync = { state: 'idle', lastSync: Date.now(), account: 'home@example.com' }; emit('sync'); }, now: async () => { sync = { ...sync, state: 'syncing' }; emit('sync'); await wait(800); sync = { ...sync, state: 'idle', lastSync: Date.now() }; emit('sync'); }, disconnect: async () => { sync = { state: 'off' }; emit('sync'); } },
     discovery: { scan: async (f, p, sig) => { const all: T.Found[] = [{ kind: 'torrserver', url: 'http://192.168.1.20:8090', label: 'TorrServer MatriX.134' }, { kind: 'jackett', url: 'http://192.168.1.20:9117', label: 'Jackett' }, { kind: 'qbittorrent', url: 'http://192.168.1.20:8080', label: 'qBittorrent' }]; for (let i = 1; i <= 20; i++) { await wait(120); if (sig && sig.aborted) break; if (p) p(i * 13, 260); if (i === 6) f(all[0]); if (i === 11) f(all[1]); if (i === 14) f(all[2]); } return all; } },
-    pairing: { canHost: () => o.layout !== 'desk', host: async () => { await wait(300); return { code: '482 917', expiresAt: Date.now() + 300000, stop: () => {} }; }, receive: async (c) => { await wait(900); if (c.replace(/\D/g, '') !== '482917') throw new Error('Код не подошёл или устарел. Проверьте, что оба устройства в одной сети.'); st = { ...st, torrserverUrl: 'http://192.168.1.20:8090' }; emit('settings'); } },
+    pairing: { canHost: () => o.layout !== 'desk', host: async () => { await wait(300); return { code: '482 917', expiresAt: Date.now() + 300000, stop: () => {} }; }, receive: async (c) => { await wait(900); if (c.replace(/\D/g, '') !== '482917') throw new Error('Код не подошёл или устарел. Проверьте, что оба устройства в одной сети.'); setS({ torrserverUrl: 'http://192.168.1.20:8090' }); } },
   };
 }

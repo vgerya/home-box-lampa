@@ -5,7 +5,8 @@ import { createSettings } from './settings';
 import { createLibrary, isWatched } from './library';
 import { createCatalog } from './catalog';
 import { createTorrents } from './torrents';
-import { createTorrserver } from './torrserver';
+import { type HealthNote, createTorrserver } from './torrserver';
+import { createServers } from './servers';
 import { createQbit } from './qbit';
 import { createChannels } from './m3u';
 import { createSync } from './sync';
@@ -15,12 +16,12 @@ import { emptyDoc } from './merge';
 
 export type * from './types';
 
-type Ev = 'settings' | 'library' | 'sync';
+type Ev = 'settings' | 'library' | 'sync' | 'servers';
 
 export function createCore(platform: Platform): Core {
   const http = createHttp(platform);
   const store = createStore();
-  const handlers: Record<Ev, (() => void)[]> = { settings: [], library: [], sync: [] };
+  const handlers: Record<Ev, (() => void)[]> = { settings: [], library: [], sync: [], servers: [] };
   const emit = (ev: Ev) => handlers[ev].slice().forEach((cb) => { try { cb(); } catch (e) { setTimeout(() => { throw e; }, 0); } });
 
   // created below, but referenced by the callbacks of the parts it depends on
@@ -30,7 +31,10 @@ export function createCore(platform: Platform): Core {
   // while a film is playing the position changes all the time: once in half a minute is enough
   const library = createLibrary(store, (kind) => { emit('library'); schedule(kind === 'list' ? 10000 : 30000); });
   const catalog = createCatalog(http, settings.get, store, library);
-  const torrserver = createTorrserver(http, settings.get, library);
+  let noteHealth: HealthNote = () => undefined;
+  const torrserver = createTorrserver(http, settings.get, library, (id, h) => noteHealth(id, h));
+  const servers = createServers({ settings, probe: (s, signal) => torrserver.probe(s, signal), changed: () => emit('servers') });
+  noteHealth = servers.note;
   const sync = createSync({
     http, settings: settings.get, store,
     local: () => ({ ...emptyDoc(), ...library.doc(), settings: settings.stamped() }),
@@ -55,6 +59,7 @@ export function createCore(platform: Platform): Core {
     catalog: catalog.api,
     torrents: createTorrents(http, settings.get, catalog.englishTitle),
     torrserver: torrserver.api,
+    servers: servers.api,
     downloads: createQbit(platform, http, settings.get, store, torrserver.api.add),
     channels: createChannels(http, settings.get),
     library: {

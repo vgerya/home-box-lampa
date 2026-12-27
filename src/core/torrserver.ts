@@ -1,32 +1,76 @@
-import type { Card, Core, Settings, TestResult, TorrFile, TorrStatus } from './types';
+import type { Card, Core, ServerHealth, Settings, TServer, TestResult, TorrFile, TorrStatus } from './types';
 import { type Http, isOk, parseJson } from './http';
 import type { LibraryBox } from './library';
 import { isSample, isVideo, parseEpisode, parseRelease } from './parser';
 import { CoreError, arr, base64Utf8, endpoint, errorText, isObj, magnetHash, normHash, num, sleep, slimCard, str, throwIfAborted } from './util';
+import { TS_PORT, pickActive } from './servers';
 
 const NAME = 'TorrServer';
+/** "TorrServer «Дом»" once the user has named it, so it is clear which of the servers failed. */
+export const serverLabel = (s?: { name: string } | null) => (s && s.name && s.name !== NAME ? `${NAME} «${s.name}»` : NAME);
+/** A wrong or missing password: never shown as "not answering". */
+export function authError(label: string, hasUser: boolean): CoreError {
+  return hasUser ? new CoreError(`Неверный пароль: ${label} не принял логин или пароль. Проверьте их в настройках`, 'auth')
+    : new CoreError(`${label} защищён паролем. Укажите логин и пароль в настройках`, 'auth');
+}
+/** The server did not answer at all: the only case where another server is offered. */
+export const isUnreachable = (e: unknown) => e instanceof CoreError && (e.code === 'network' || e.code === 'timeout');
+export type HealthNote = (id: string, h: ServerHealth) => void;
 const STATES = ['Добавлен', 'Получение данных', 'Буферизация', 'Работает', 'Закрыт', 'Сохранён'];
 
-export function createTorrserver(http: Http, settings: () => Settings, library: LibraryBox) {
+export function createTorrserver(http: Http, settings: () => Settings, library: LibraryBox, note: HealthNote = () => undefined) {
   // a reverse proxy in front of TorrServer may guard even /stream; learned once per address
   const guarded: Record<string, boolean> = {};
 
-  function conn(url?: string) {
-    const s = settings();
-    const e = endpoint(url || s.torrserverUrl, 8090);
-    if (!e) throw new CoreError('Не указан адрес TorrServer. Укажите его в настройках, например 192.168.1.10:8090', 'config');
-    const user = e.user || s.torrserverUser;
-    const pass = e.user ? e.pass : s.torrserverPass;
-    return { base: e.base, user, pass, auth: user ? { Authorization: 'Basic ' + base64Utf8(user + ':' + pass) } as Record<string, string> : {} };
+  /** A given server, an address typed in a form, or (by default) the active server. */
+  function conn(target?: TServer | string) {
+    const srv: TServer | null = typeof target === 'object' ? target : target ? { id: '', name: NAME, url: target, user: '', pass: '' } : pickActive(settings());
+    const e = srv && endpoint(srv.url, TS_PORT);
+    if (!srv || !e) throw new CoreError('Не указан адрес TorrServer. Укажите его в настройках, например 192.168.1.10:8090', 'config');
+    const user = e.user || srv.user;
+    const pass = e.user ? e.pass : srv.pass;
+    return { id: srv.id, label: serverLabel(srv), base: e.base, user, pass, auth: user ? { Authorization: 'Basic ' + base64Utf8(user + ':' + pass) } as Record<string, string> : {} };
   }
+  type Conn = ReturnType<typeof conn>;
   const HINT = 'Проверьте, что он запущен и устройства в одной сети';
-  async function post(path: string, body: unknown, timeoutMs = 15000, url?: string, signal?: AbortSignal) {
-    const c = conn(url);
-    const res = await http({ url: c.base + path, method: 'POST', headers: { 'Content-Type': 'application/json', ...c.auth }, body: JSON.stringify(body), timeoutMs, signal }, NAME, HINT);
-    if (res.status === 401 || res.status === 403) {
-      throw new CoreError(c.user ? 'TorrServer не принял логин или пароль' : 'TorrServer защищён паролем. Укажите логин и пароль в настройках', 'auth');
+  /** Every failure of a real call also updates the health shown next to the server. */
+  const failed = (c: Conn, e: unknown) => {
+    if (!c.id || !(e instanceof CoreError)) return;
+    if (isUnreachable(e)) note(c.id, { state: 'offline', message: e.message, at: Date.now() });
+    else if (e.code === 'auth') note(c.id, { state: 'auth', message: e.message, at: Date.now() });
+  };
+  async function post(path: string, body: unknown, timeoutMs = 15000, target?: TServer | string, signal?: AbortSignal) {
+    const c = conn(target);
+    try {
+      const res = await http({ url: c.base + path, method: 'POST', headers: { 'Content-Type': 'application/json', ...c.auth }, body: JSON.stringify(body), timeoutMs, signal }, c.label, HINT);
+      if (res.status === 401 || res.status === 403) throw authError(c.label, !!c.user);
+      return res;
+    } catch (e) { failed(c, e); throw e; }
+  }
+
+  /** online, offline, wrong password, not a TorrServer, too old; with the answer time of /echo and the version. */
+  async function probe(target: TServer | string, signal?: AbortSignal): Promise<ServerHealth> {
+    const at = Date.now();
+    let c: Conn;
+    try { c = conn(target); } catch (e) { return { state: 'wrong', message: errorText(e), at }; }
+    let latency = 0, v = '';
+    try {
+      const t0 = Date.now();
+      const res = await http({ url: c.base + '/echo', headers: c.auth, timeoutMs: 5000, signal }, c.label, HINT);
+      latency = Math.max(1, Date.now() - t0);
+      if (res.status === 401 || res.status === 403) return { state: 'auth', message: authError(c.label, !!c.user).message, at, latency };
+      v = res.text.trim().replace(/^TorrServer\s*/i, '');
+      if (!isOk(res) || !/^[\w. -]{1,40}$/.test(v)) return { state: 'wrong', message: `По этому адресу отвечает не TorrServer`, at, latency };
+      if (/^1\./.test(v)) return { state: 'old', message: `Слишком старая версия TorrServer (${v}). Нужна MatriX`, at, latency, version: v };
+      // /echo is open, this one checks the password
+      const list = await http({ url: c.base + '/torrents', method: 'POST', headers: { 'Content-Type': 'application/json', ...c.auth }, body: '{"action":"list"}', timeoutMs: 8000, signal }, c.label, HINT);
+      if (list.status === 401 || list.status === 403) return { state: 'auth', message: authError(c.label, !!c.user).message, at, latency, version: v };
+      if (!isOk(list)) return { state: 'wrong', message: `${c.label} ответил ошибкой ${list.status}`, at, latency, version: v };
+      return { state: 'online', message: `В сети, ${latency} мс`, at, latency, version: v };
+    } catch (e) {
+      if (e instanceof CoreError && e.code === 'aborted') throw e;
+      return { state: 'offline', message: errorText(e), at, ...(v ? { version: v } : {}) };
     }
-    return res;
   }
 
   async function viewed(hash: string): Promise<Record<number, number>> {
@@ -75,7 +119,7 @@ export function createTorrserver(http: Http, settings: () => Settings, library: 
 
   async function raw(hash: string, signal?: AbortSignal): Promise<any> {
     const res = await post('/torrents', { action: 'get', hash }, 10000, undefined, signal);
-    if (res.status === 404) throw new CoreError('Этого торрента больше нет в TorrServer. Откройте раздачу заново', 'notfound');
+    if (res.status === 404) throw new CoreError(`Этого торрента больше нет в ${serverLabel(pickActive(settings()))}. Откройте раздачу заново`, 'notfound');
     if (!isOk(res)) throw new CoreError(`TorrServer ответил ошибкой ${res.status}`, 'http');
     return parseJson(res, NAME);
   }
@@ -85,22 +129,16 @@ export function createTorrserver(http: Http, settings: () => Settings, library: 
     if (!c.user || guarded[c.base] !== undefined) return;
     guarded[c.base] = false;
     // TorrServer itself always answers /echo and plays added torrents without a password
-    try { guarded[c.base] = (await http({ url: c.base + '/echo', timeoutMs: 4000 }, NAME)).status === 401; } catch { delete guarded[c.base]; }
+    try { guarded[c.base] = (await http({ url: c.base + '/echo', timeoutMs: 4000 }, c.label)).status === 401; } catch { delete guarded[c.base]; }
   }
 
   const api: Core['torrserver'] = {
     async test(url): Promise<TestResult> {
-      try {
-        const c = conn(url);
-        const res = await http({ url: c.base + '/echo', headers: c.auth, timeoutMs: 6000 }, NAME, HINT);
-        if (res.status === 401) throw new CoreError('Сервер просит логин и пароль', 'auth');
-        const v = res.text.trim();
-        if (!isOk(res) || !/^[\w. -]{1,40}$/.test(v)) throw new CoreError('По этому адресу отвечает не TorrServer', 'format');
-        if (/^1\./.test(v)) throw new CoreError(`Слишком старая версия TorrServer (${v}). Нужна MatriX`, 'old');
-        const list = await post('/torrents', { action: 'list' }, 8000, url); // /echo is open, this one checks the password
-        if (!isOk(list)) throw new CoreError(`TorrServer ответил ошибкой ${list.status}`, 'http');
-        return { ok: true, info: 'TorrServer ' + v.replace(/^TorrServer\s*/i, '') };
-      } catch (e) { return { ok: false, message: errorText(e) }; }
+      let target: TServer | string;
+      try { if (url) target = url; else { conn(); target = pickActive(settings())!; } } catch (e) { return { ok: false, message: errorText(e) }; }
+      const h = await probe(target);
+      if (typeof target === 'object' && target.id) note(target.id, h);
+      return h.state === 'online' ? { ok: true, info: 'TorrServer ' + h.version } : { ok: false, message: h.message };
     },
     async add(link, meta) {
       const data = meta.card ? JSON.stringify({ homebox: slimCard(meta.card) }) : '';
@@ -154,8 +192,8 @@ export function createTorrserver(http: Http, settings: () => Settings, library: 
       const c = conn();
       try {
         // answers when the buffer is full; progress is visible through status()
-        const res = await http({ url: `${c.base}/stream/${encodeURIComponent(file.name)}?link=${encodeURIComponent(hash)}&index=${file.index}&preload`, headers: c.auth, timeoutMs: 120000 }, NAME, HINT);
-        if (res.status === 401) throw new CoreError('TorrServer не принял логин или пароль', 'auth');
+        const res = await http({ url: `${c.base}/stream/${encodeURIComponent(file.name)}?link=${encodeURIComponent(hash)}&index=${file.index}&preload`, headers: c.auth, timeoutMs: 120000 }, c.label, HINT);
+        if (res.status === 401) throw authError(c.label, !!c.user);
         if (!isOk(res)) throw new CoreError('TorrServer не смог начать загрузку: раздача не отвечает', 'nopeers');
       } catch (e) { if (!(e instanceof CoreError) || e.code !== 'timeout') throw e; } // a slow torrent keeps buffering anyway
     },
@@ -203,12 +241,12 @@ export function createTorrserver(http: Http, settings: () => Settings, library: 
 
   const marked: Record<string, true> = {};
   return {
-    api,
+    api, probe,
     /** Marks a finished file, so that other TorrServer clients see it too. Any entry there means "viewed",
      *  therefore unfinished positions are not sent. Never fails. */
     markViewed(hash: string, fileIndex: number, position: number): void {
       const k = hash + ':' + fileIndex;
-      if (marked[k] || !settings().torrserverUrl || !/^[0-9a-f]{40}$/.test(hash)) return;
+      if (marked[k] || !pickActive(settings()) || !/^[0-9a-f]{40}$/.test(hash)) return;
       marked[k] = true;
       post('/viewed', { action: 'set', hash, file_index: fileIndex, timecode: Math.round(position) }, 5000).catch(() => { delete marked[k]; });
     },

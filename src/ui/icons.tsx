@@ -8,7 +8,7 @@ const P: Record<string, string> = {
   close: 'M6 6l12 12M18 6L6 18', trash: 'M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13', external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   refresh: 'M20 11a8 8 0 10-2 6M20 4v7h-7', wifi: 'M3 9.500a13 13 0 0118 0M6.500 13a8 8 0 0111 0M12 17.500v.1', film: 'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M4 15h4M16 9h4M16 15h4',
   person: 'M12 4a4 4 0 100 8 4 4 0 000-8zM4.500 20.500c.8-4 3.800-6 7.500-6s6.700 2 7.500 6', bolt: 'M13 3L5 14h6l-1 7 8-11h-6z', sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5',
-  list: 'M4 6h16M4 12h16M4 18h16', key: 'M8 11a4 4 0 100 8 4 4 0 000-8zM11 12l8.500-8.500M16 7l3 3', share: 'M12 15V3M7.500 7L12 3l4.500 4M5 12v8h14v-8',
+  list: 'M4 6h16M4 12h16M4 18h16', server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.1M8 17h.1', key: 'M8 11a4 4 0 100 8 4 4 0 000-8zM11 12l8.500-8.500M16 7l3 3', share: 'M12 15V3M7.500 7L12 3l4.500 4M5 12v8h14v-8',
   info: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v6M12 7.500v.1', cloud: 'M7 18.500a4.500 4.500 0 01-.5-9 6 6 0 0111.500 1.500 3.800 3.800 0 01-.5 7.500z', warn: 'M12 4l9.500 16h-19zM12 10v5M12 17.500v.1',
 };
 const SOLID: Record<string, string> = {

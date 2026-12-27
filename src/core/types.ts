@@ -47,8 +47,20 @@ export interface PlayResult { position: number; duration: number; ended: boolean
 export interface HistoryEntry { card: Card; season?: number; episode?: number; position: number; duration: number; updatedAt: number; hash?: string; fileIndex?: number; torrentTitle?: string; link?: string }
 export type ListName = 'favorite' | 'later';
 
+/** One TorrServer of the list. The list is synced; which one is active and which are off is decided per device. */
+export interface TServer { id: string; name: string; url: string; user: string; pass: string }
+export type ServerState = 'online' | 'offline' | 'auth' | 'wrong' | 'old';
+export interface ServerHealth {
+  state: ServerState; message: string /* Russian, for the user */; at: number;
+  latency?: number /* ms of /echo */; version?: string /* e.g. MatriX.137 */;
+}
+export interface ServerView extends TServer { active: boolean; enabled: boolean /* on this device */; local: boolean /* localhost: stays on this device */ }
+
 export interface Settings {
   language: string; region: string; tmdbKey: string; tmdbProxy: string; omdbKey: string;
+  servers: TServer[];
+  activeServer: string /* id; PER DEVICE */; offServers: string[] /* ids disabled on this device; PER DEVICE */;
+  /** The active server, derived on read. Writing them edits the active server, or adds one when there is none. */
   torrserverUrl: string; torrserverUser: string; torrserverPass: string;
   indexers: { id: string; kind: 'jackett' | 'prowlarr' | 'torrserver' | 'archive'; name: string; url: string; apiKey: string; enabled: boolean }[];
   qbitUrl: string; qbitUser: string; qbitPass: string; qbitCategory: string;
@@ -64,7 +76,7 @@ export type TestResult = { ok: true; info: string } | { ok: false; message: stri
 export interface Core {
   platform: Platform;
   settings: { get(): Settings; set(p: Partial<Settings>): void; exportJson(): string; importJson(s: string): void };
-  on(ev: 'settings' | 'library' | 'sync', cb: () => void): () => void;
+  on(ev: 'settings' | 'library' | 'sync' | 'servers', cb: () => void): () => void;
   catalog: {
     source(): 'tmdb' | 'cinemeta';
     home(): Promise<Row[]>; // trending today, week, month, now playing, new series, top rated ...
@@ -88,6 +100,25 @@ export interface Core {
     preload(hash: string, file: TorrFile): Promise<void>;
     list(): Promise<TorrStatus[]>; remove(hash: string): Promise<void>;
     boost(): Promise<TestResult>; // tune for max speed
+  };
+  servers: {
+    list(): ServerView[];
+    /** The server every TorrServer call goes to: the chosen one, else the first enabled one. */
+    active(): ServerView | null;
+    /** Only on the user's choice: the app never switches by itself. */
+    setActive(id: string): void;
+    /** A server with the same address is not added twice: the existing one is returned. */
+    add(p: { name?: string; url: string; user?: string; pass?: string }): ServerView;
+    update(id: string, p: Partial<Omit<TServer, 'id'>>): void;
+    /** Removes from the synced list: from every device. */
+    remove(id: string): void;
+    /** On this device only. */
+    setEnabled(id: string, on: boolean): void;
+    check(id: string, signal?: AbortSignal): Promise<ServerHealth>;
+    /** Last known health, without a request. */
+    health(id: string): ServerHealth | undefined;
+    /** The fastest other enabled server that answers now, to offer it instead of the active one. */
+    alternative(exceptId?: string, signal?: AbortSignal): Promise<{ server: ServerView; health: ServerHealth } | null>;
   };
   downloads: {
     test(): Promise<TestResult>; add(link: string, card?: Card): Promise<void>; list(): Promise<Download[]>;

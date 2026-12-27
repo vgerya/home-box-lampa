@@ -1,6 +1,6 @@
 import type { Card, HistoryEntry, ListName } from './types';
 import type { Stamped } from './settings';
-import { cleanValue, DEVICE_KEYS, isLocalValue } from './settings';
+import { cleanValue, DEVICE_KEYS, isLocalValue, syncView } from './settings';
 import { isObj, num, slimCard, stable, str } from './util';
 
 /** One list element or one viewing position. t = time of the last change, d = deleted (tombstone). */
@@ -109,7 +109,7 @@ export function cleanDoc(v: unknown): Doc {
       const x = src[k];
       if (!isObj(x) || DEVICE_KEYS.indexOf(k as never) >= 0) return;
       const val = cleanValue(k, x.v);
-      if (val !== undefined && !isLocalValue(k, val)) out.settings[k] = { v: val, t: num(x.t) };
+      if (val !== undefined && !isLocalValue(k, val)) out.settings[k] = { v: syncView(k, val), t: num(x.t) };
     });
   }
   return out;

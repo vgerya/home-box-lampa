@@ -51,7 +51,7 @@ it('TorrServer: add, wait for files, viewed marks, stream URL', async () => {
 it('TorrServer: clear errors', async () => {
   const t = await torr({ auth: true });
   const c = core(platform(), { torrserverUrl: t.host, torrserverUser: 'x', torrserverPass: 'SECRET' });
-  expect(await c.torrserver.test()).toEqual({ ok: false, message: 'TorrServer не принял логин или пароль' });
+  expect(await c.torrserver.test()).toEqual({ ok: false, message: expect.stringMatching(/^Неверный пароль/) });
   expect(await c.torrserver.test('127.0.0.1:1')).toMatchObject({ ok: false, message: expect.stringMatching(/недоступен по адресу 127\.0\.0\.1:1/) });
   expect(await message(core(platform()).torrserver.list())).toMatch(/Не указан адрес/);
   const open = await torr({ files: [{ id: 1, path: 'a.txt', length: 1 }] });

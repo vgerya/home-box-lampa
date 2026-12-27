@@ -255,3 +255,11 @@ h1, h2, h3 { font-weight: 600; }
 .nav-i { z-index: 1; } .pair .acts { margin-top: 1rem; }
 .phone .strip-h .link { min-width: 2.75rem; min-height: 2.75rem; text-align: right; } .phone button.srcerr { min-height: 2.75rem; align-items: center; } .phone .details .acts .btn:not(.btn-primary) { font-size: .75rem; }
 .tv .tip { flex-wrap: wrap; } .tv .tip p { flex: 1 1 88%; margin-bottom: .6rem; } .tv .tip .btn:first-of-type { margin-left: 0; }
+/* TorrServers: health mark, header switcher, list in settings */
+.sdot { display: inline-block; flex: 0 0 auto; width: .6rem; height: .6rem; margin-right: .5rem; border-radius: 50%; background: var(--mute); } .sdot.online { background: var(--ok); box-shadow: 0 0 .5rem rgba(123, 211, 154, .55); } .sdot.offline, .sdot.wrong, .sdot.old { background: var(--bad); } .sdot.auth { background: var(--amber); }
+.srv-h { display: inline-flex; align-items: center; flex: 0 0 auto; margin-left: 1rem; font-size: var(--fs-s); color: var(--dim); } .srv-h.ok { color: var(--ok); } .srv-h.bad { color: var(--bad); }
+.srv-sw { flex: 0 1 auto; min-width: 0; max-width: 40%; margin-left: 1rem; } .srv-sw b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .kb .srv-sw:focus .sdot { box-shadow: 0 0 0 2px var(--ink); } .phone .srv-sw small { display: none; }
+.srv-badge { display: inline-block; margin-left: .7rem; padding: .1rem .55rem; border-radius: .3rem; background: rgba(255, 182, 72, .16); color: var(--amber); font-size: var(--fs-s); font-style: normal; font-weight: 600; vertical-align: middle; }
+.srv.off h2, .srv.off .url-t { opacity: .55; } .srv .acts .toggle { margin-left: auto; } .srv-ed { margin-top: 1rem; }
+.opt-l { display: flex; align-items: center; min-width: 0; } .opt .sdot { margin-right: .8rem; }
+.failover { display: inline-flex; align-items: center; } .acts > .failover > .btn { margin: 0; } .failover .res { min-height: 2.75rem; padding: 0 .9rem; }
