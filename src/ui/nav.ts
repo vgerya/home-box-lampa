@@ -8,7 +8,7 @@
 //  data-wait       never the first focus of a screen while its content is loading
 type Dir = 'left' | 'right' | 'up' | 'down';
 const F = '[data-f]:not([disabled])';
-const last = new WeakMap<Element, { el: HTMLElement; key: string; rect: ClientRect }>();
+const last = new WeakMap<Element, { el: HTMLElement; key: string; rect: ClientRect; grp: Element | null }>();
 const modals: { el: HTMLElement; back: () => void; from: Element | null }[] = [];
 let kb = false, always = false, suspended = false, lastBack = 0;
 let onBackFn: () => boolean = () => false;
@@ -112,6 +112,12 @@ export function move(dir: Dir, repeat = false): boolean {
   if (group) {
     next = pick(from, dir, all(group), cur);
     if (!next && (group.dataset.lock || '').indexOf(dir[0]) >= 0) return true;
+    // a row of buttons inside a locked panel: the panel's lock still holds (settings: Up must not jump to the side menu)
+    for (let a = group.parentElement && group.parentElement.closest<HTMLElement>('[data-group]'); a && !next; a = a.parentElement && a.parentElement.closest<HTMLElement>('[data-group]')) {
+      if ((a.dataset.lock || '').indexOf(dir[0]) < 0) continue;
+      next = pick(from, dir, all(a), cur);
+      if (!next) return true;
+    }
   }
   if (!next) {
     const bars = modals.length ? [] : (Array.prototype.slice.call(document.querySelectorAll('[data-bar]')) as HTMLElement[]);
@@ -132,7 +138,9 @@ export function move(dir: Dir, repeat = false): boolean {
     }
     if (next) {
       const g = next.closest<HTMLElement>('[data-group]');
-      if (g && g !== group && g.dataset.mem != null) {
+      // memory applies when entering a group from outside; leaving a nested group (a row of buttons
+      // inside a locked panel) for its own parent must not snap back to the element we are leaving
+      if (g && g !== group && !g.contains(cur) && g.dataset.mem != null) {
         const m = last.get(g), own = g.querySelector<HTMLElement>('[data-current]');
         if (g.dataset.bar != null && own) next = own;
         else if (m && g.contains(m.el) && visible(m.el)) next = m.el;
@@ -159,6 +167,14 @@ export function ensureFocus(force = false): boolean {
     if (sc.contains(m.el) && visible(m.el) && m.el.matches(F)) t = m.el;
     if (!t && m.key) t = byKey(sc, m.key);
   }
+  // the focused button was replaced inside a group that is still there (a panel swapped its content):
+  // stay in that group instead of jumping to the screen's preferred element, which may be in a side menu
+  const near = (list: HTMLElement[]) => {
+    let bd = 1e9, n: HTMLElement | null = null;
+    list.forEach((e) => { const r = e.getBoundingClientRect(); const d = Math.abs(r.top - m!.rect.top) * 2 + Math.abs(r.left - m!.rect.left); if (r.width && d < bd) { bd = d; n = e; } });
+    return n as HTMLElement | null;
+  };
+  if (!t && m && m.grp && m.grp !== sc && sc.contains(m.grp) && !m.el.isConnected) t = near(all(m.grp));
   if (!t) t = all(sc).filter((e) => e.dataset.af != null && visible(e))[0] || null;
   if (!t && m) {
     let bd = 1e9;
@@ -231,7 +247,7 @@ export function initNav(o: { tv: boolean; onBack: () => boolean; exit: () => voi
   };
   window.addEventListener('mousedown', ptr, true); window.addEventListener('mousemove', ptr, true); window.addEventListener('touchstart', ptr, { capture: true, passive: true } as any);
   document.addEventListener('focusin', (e) => {
-    const el = e.target as HTMLElement, rect = el.getBoundingClientRect(), v = { el, key: el.dataset.k || '', rect };
+    const el = e.target as HTMLElement, rect = el.getBoundingClientRect(), v = { el, key: el.dataset.k || '', rect, grp: el.parentElement && el.parentElement.closest('[data-group]') };
     for (let p = el.parentElement; p; p = p.parentElement) if (p.dataset.group != null || p.dataset.screen || p.dataset.modal != null) last.set(p, v);
   });
   let raf = 0;

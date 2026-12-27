@@ -42,7 +42,7 @@ async function run(items: PlayItem[], index: number, src?: Source) {
   if (playing) return;
   playing = true; suspend(true);
   document.documentElement.classList.add('playing');
-  let lastSave = 0, lastIdx = index;
+  let lastSave = 0, lastIdx = index, lastAt = -1;
   const save = (r: { position: number; duration: number; index: number; ended?: boolean }) => {
     const it = items[r.index];
     if (!it || it.live || !it.card || !(r.duration > 0)) return;
@@ -51,7 +51,8 @@ async function run(items: PlayItem[], index: number, src?: Source) {
   try {
     const r = await core.platform.play(items, index, {
       player: core.settings.get().player || 'internal',
-      onProgress: (p) => { if (p.index !== lastIdx || p.ended || Date.now() - lastSave > 8000) { lastSave = Date.now(); lastIdx = p.index; save(p); } },
+      // a seek or a playback error reports a new place right away: it is kept even if the device is switched off next
+      onProgress: (p) => { if (p.index !== lastIdx || p.ended || Date.now() - lastSave > 8000 || Math.abs(p.position - lastAt) > 15) { lastSave = Date.now(); lastIdx = p.index; lastAt = p.position; save(p); } },
     });
     save(r);
     if (r.error) playError(r.error, items, index, src);
