@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- No tizen:content-security-policy and no allow-navigation on purpose: either one switches the runtime to CSP mode, whose
+     default forbids <object> (the AVPlay surface). With <access origin="*"> the app may reach the home network and has no CORS limits. -->
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://homebox.lampa/tv" version="@VERSION@" viewmodes="maximized">
+    <tizen:application id="HBoxLampa1.HomeBox" package="HBoxLampa1" required_version="5.0"/>
+    <name>Хоум Бокс Лампа</name>
+    <description>Фильмы, сериалы и торренты через ваш TorrServer</description>
+    <author>Home Box Lampa</author>
+    <content src="index.html"/>
+    <icon src="icon.png"/>
+    <access origin="*" subdomains="true"/>
+    <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
+    <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+    <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+    <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
+    <tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>
+    <tizen:profile name="tv-samsung"/>
+    <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+</widget>

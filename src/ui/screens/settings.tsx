@@ -1,0 +1,139 @@
+import type { ComponentChildren } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
+import type { Settings } from '../../core/types';
+import { Btn, Field, Head, Modal, Pick, Screen, TestBtn, confirm } from '../components';
+import { Icon, Lamp } from '../icons';
+import { setLight } from '../light';
+import { router } from '../router';
+import { core, dialog, toast, ui, useActive, useQuery, useSettings } from '../store';
+import { Discover, Google, PairHost, PairReceive, Qr } from '../setup';
+import { Q_LABEL, cx, errText } from '../util';
+
+const SECTIONS: { id: string; icon: string; label: string }[] = [
+  { id: 'connect', icon: 'wifi', label: 'Подключения' }, { id: 'sources', icon: 'search', label: 'Источники торрентов' }, { id: 'player', icon: 'play', label: 'Просмотр' },
+  { id: 'catalog', icon: 'film', label: 'Каталог' }, { id: 'playlists', icon: 'tv', label: 'Плейлисты каналов' }, { id: 'sync', icon: 'cloud', label: 'Синхронизация' }, { id: 'transfer', icon: 'share', label: 'Перенос настроек' }, { id: 'about', icon: 'info', label: 'О приложении' },
+];
+const save = (p: Partial<Settings>) => core.settings.set(p);
+const Block = ({ title, text, children }: { title: string; text?: ComponentChildren; children: ComponentChildren }) => <section class="block"><h2>{title}</h2>{text && <p class="muted">{text}</p>}{children}</section>;
+
+export function SettingsScreen({ section }: { section?: string }) {
+  const active = useActive(), phone = ui.layout === 'phone';
+  const [cur, setCur] = useState(section || 'connect');
+  useEffect(() => { if (active) setLight(null); }, [active]);
+  const s = SECTIONS.filter((x) => x.id === cur)[0] || SECTIONS[0];
+  if (phone && !section) return (
+    <Screen cls="settings"><Head title="Настройки" /><div class="s-list">{SECTIONS.map((x) => <button type="button" class="s-item" key={x.id} data-f onClick={() => router.push({ name: 'settings', section: x.id })}><Icon n={x.icon} /><span>{x.label}</span><Icon n="next" /></button>)}</div></Screen>
+  );
+  const panel = <div class="s-panel" data-left=".s-side" data-group data-mem data-lock="ud" key={s.id}><Panel id={s.id} /></div>;
+  if (phone) return <Screen cls="settings"><Head title={s.label} />{panel}<div class="home-end" /></Screen>;
+  return (
+    <Screen cls="settings"><Head title="Настройки" />
+      <div class="s-cols"><div class="s-side" data-right=".s-panel" data-group data-mem data-lock="ud" role="tablist" aria-label="Разделы настроек">{SECTIONS.map((x) => <button type="button" role="tab" aria-selected={x.id === s.id} class={cx('s-item', x.id === s.id && 'on')} key={x.id} data-f data-k={'s' + x.id} data-af={x.id === s.id ? '' : undefined} data-current={x.id === s.id ? '' : undefined} onFocus={ui.tv ? () => setCur(x.id) : undefined} onClick={() => setCur(x.id)}><Icon n={x.icon} /><span>{x.label}</span></button>)}</div>{panel}</div>
+      <div class="home-end" />
+    </Screen>
+  );
+}
+function Panel({ id }: { id: string }) {
+  switch (id) { case 'sources': return <Sources />; case 'player': return <Player />; case 'catalog': return <CatalogSet />; case 'playlists': return <Playlists />; case 'sync': return <Sync />; case 'transfer': return <Transfer />; case 'about': return <About />; default: return <Connect />; }
+}
+
+function Connect() {
+  const s = useSettings();
+  return <>
+    <Block title="Автопоиск" text="Найдём TorrServer, qBittorrent, Jackett и Prowlarr в вашей сети."><Discover /></Block>
+    <Block title="TorrServer" text="Показывает торрент сразу, не дожидаясь полной загрузки.">
+      <Field label="Адрес" mode="url" k="turl" placeholder="http://192.168.1.10:8090" value={s.torrserverUrl} onCommit={(v) => save({ torrserverUrl: v })} />
+      <div class="two"><Field label="Логин, если задан" k="tu" value={s.torrserverUser} onCommit={(v) => save({ torrserverUser: v })} /><Field label="Пароль" k="tp" secret value={s.torrserverPass} onCommit={(v) => save({ torrserverPass: v })} /></div>
+      <TestBtn k="tt" run={() => core.torrserver.test()} />
+    </Block>
+    <Block title="qBittorrent" text="Скачивает торренты на диск. Нужен включённый веб-интерфейс.">
+      <Field label="Адрес веб-интерфейса" mode="url" k="qurl" placeholder="http://192.168.1.10:8080" value={s.qbitUrl} onCommit={(v) => save({ qbitUrl: v })} />
+      <div class="two"><Field label="Логин" k="qu" value={s.qbitUser} onCommit={(v) => save({ qbitUser: v })} /><Field label="Пароль" k="qp" secret value={s.qbitPass} onCommit={(v) => save({ qbitPass: v })} /></div>
+      <Field label="Категория для загрузок" k="qc" value={s.qbitCategory} onCommit={(v) => save({ qbitCategory: v })} />
+      <TestBtn k="qt" run={() => core.downloads.test()} />
+    </Block>
+    <Block title="Максимальная скорость" text="Меняет настройки самих программ: в TorrServer увеличивает кэш и число соединений, в qBittorrent снимает ограничения скорости. Действует для всех, кто ими пользуется.">
+      {!s.torrserverUrl && !s.qbitUrl && <p class="muted">Сначала подключите TorrServer или qBittorrent.</p>}
+      {s.torrserverUrl && <TestBtn k="b1" label="Ускорить TorrServer" ask={['Ускорить TorrServer?', 'TorrServer перезапустит соединения. Если кто-то сейчас смотрит через него видео, показ прервётся.', 'Ускорить']} run={() => core.torrserver.boost()} />}{s.qbitUrl && <TestBtn k="b2" label="Ускорить qBittorrent" run={() => core.downloads.boost()} />}
+    </Block>
+  </>;
+}
+const KINDS = { jackett: 'Jackett', prowlarr: 'Prowlarr', torrserver: 'Поиск TorrServer', archive: 'Internet Archive' };
+function Sources() {
+  const s = useSettings(), ix = s.indexers;
+  const upd = (id: string, p: Partial<Settings['indexers'][number]>) => save({ indexers: core.settings.get().indexers.map((x) => (x.id === id ? { ...x, ...p } : x)) });
+  const add = (kind: keyof typeof KINDS) => { const cur = core.settings.get().indexers; save({ indexers: cur.concat({ id: kind + '-' + Date.now().toString(36), kind, name: KINDS[kind], url: '', apiKey: '', enabled: true }) }); };
+  return <>
+    <Block title="Где искать торренты" text="Jackett и Prowlarr собирают результаты с трекеров, которые вы сами в них добавили. Internet Archive отдаёт фильмы, ставшие общественным достоянием.">
+      <Discover only={['jackett', 'prowlarr']} />
+    </Block>
+    {ix.map((x) => (
+      <section class="block ix" key={x.id}>
+        <div class="ix-h"><h2>{x.name || KINDS[x.kind]}</h2><Toggle on={x.enabled} label={x.name} k={'on' + x.id} onChange={(v) => upd(x.id, { enabled: v })} /></div>
+        {(x.kind === 'jackett' || x.kind === 'prowlarr') && <><Field label="Адрес" mode="url" k={'u' + x.id} placeholder={x.kind === 'jackett' ? 'http://192.168.1.10:9117' : 'http://192.168.1.10:9696'} value={x.url} onCommit={(v) => upd(x.id, { url: v })} />
+          <Field label="API-ключ" secret k={'key' + x.id} value={x.apiKey} onCommit={(v) => upd(x.id, { apiKey: v })} hint={x.apiKey ? undefined : x.kind === 'jackett' ? 'Скопируйте с главной страницы Jackett, справа вверху.' : 'В Prowlarr: Settings, General, API Key.'} /></>}
+        {x.kind === 'torrserver' && <p class="muted">Использует поиск вашего TorrServer. Его нужно включить в настройках TorrServer.</p>}
+        <div class="acts"><TestBtn k={'t' + x.id} run={() => core.torrents.test(x)} />{x.kind !== 'archive' && <Btn small icon="trash" k={'d' + x.id} onClick={() => confirm('Удалить источник?', x.name || KINDS[x.kind], [{ label: 'Удалить', kind: 'danger', run: () => save({ indexers: core.settings.get().indexers.filter((y) => y.id !== x.id) }) }])}>Удалить</Btn>}</div>
+      </section>))}
+    <Block title="Добавить источник"><div class="acts"><Btn icon="plus" k="aj" onClick={() => add('jackett')}>Jackett</Btn><Btn icon="plus" k="ap" onClick={() => add('prowlarr')}>Prowlarr</Btn>{!ix.some((x) => x.kind === 'torrserver') && <Btn icon="plus" k="at" onClick={() => add('torrserver')}>Поиск TorrServer</Btn>}{!ix.some((x) => x.kind === 'archive') && <Btn icon="plus" k="aa" onClick={() => add('archive')}>Internet Archive</Btn>}</div></Block>
+  </>;
+}
+export function Toggle({ on, label, onChange, k }: { on: boolean; label: string; onChange: (v: boolean) => void; k?: string }) {
+  return <button type="button" role="switch" aria-checked={on} aria-label={label} class={cx('toggle', on && 'on')} data-f data-k={k} onClick={() => onChange(!on)}><i /><span>{on ? 'Включён' : 'Выключен'}</span></button>;
+}
+function Player() {
+  const s = useSettings(), q = useQuery('players', () => core.platform.players());
+  const list = q.data || [{ id: 'internal', name: 'Встроенный' }];
+  return <>
+    <Block title="Плеер" text="Выбор действует только на этом устройстве."><Pick title="Открывать в" value={s.player || 'internal'} def="internal" onPick={(v) => save({ player: v })} opts={list.map((p) => ({ v: p.id, label: p.name }))} /></Block>
+    <Block title="Что показывать первым" text="Подходящие торренты поднимутся наверх списка, остальные никуда не денутся.">
+      <Pick title="Качество" value={s.preferQuality} onPick={(v) => save({ preferQuality: v })} opts={[{ v: '', label: 'Не важно' }].concat(['2160p', '1080p', '720p', '480p'].map((v) => ({ v, label: Q_LABEL[v] })))} />
+      <Field label="Озвучка" k="pv" value={s.preferVoice} onCommit={(v) => save({ preferVoice: v })} placeholder="Название студии или «дубляж»" />
+    </Block>
+  </>;
+}
+function CatalogSet() {
+  const s = useSettings();
+  return <>
+    <Block title="Источник каталога" text={core.catalog.source() === 'tmdb' ? 'Работает TMDB: описания на русском, актёры, части и подборки.' : 'Ключа TMDB нет, работает упрощённый каталог Cinemeta: описания на английском, меньше подборок.'}>
+      <Field label="Ключ TMDB" secret k="tmdb" value={s.tmdbKey} onCommit={(v) => save({ tmdbKey: v.replace(/\s+/g, '') })} hint="Подойдёт и короткий API Key, и длинный Read Access Token." />
+      <div class="keyhelp">{ui.tv && <Qr text="https://www.themoviedb.org/settings/api" />}<div><p>Ключ бесплатный. Войдите или зарегистрируйтесь на TMDB, откройте страницу ключей и скопируйте любой из двух.</p><p><b class="url">themoviedb.org/settings/api</b></p>{ui.tv ? <p class="muted">Длинный ключ удобнее вставить на телефоне и передать сюда: «Перенос настроек».</p> : <Btn small icon="external" k="tmdbopen" onClick={() => core.platform.openExternal('https://www.themoviedb.org/settings/api')}>Открыть страницу ключей</Btn>}</div></div>
+      <Field label="Прокси для TMDB" mode="url" k="tpx" value={s.tmdbProxy} onCommit={(v) => save({ tmdbProxy: v })} placeholder="https://" hint="Нужен, если TMDB не открывается у вашего провайдера." />
+    </Block>
+    <Block title="Рейтинг IMDb"><Field label="Ключ OMDb" secret k="omdb" value={s.omdbKey} onCommit={(v) => save({ omdbKey: v.trim() })} hint="Необязательно. Бесплатный ключ: omdbapi.com." /></Block>
+  </>;
+}
+function Playlists() {
+  const s = useSettings(), [url, setUrl] = useState(''), [name, setName] = useState('');
+  const add = () => { const u = url.trim(); if (!/^https?:\/\//i.test(u)) { toast('Ссылка должна начинаться с http:// или https://', 'bad'); return; } save({ playlists: core.settings.get().playlists.concat({ id: 'm' + Date.now().toString(36), name: name.trim() || u.replace(/^https?:\/\//, '').split('/')[0], url: u }) }); setUrl(''); setName(''); toast('Плейлист добавлен'); };
+  return <>
+    {s.playlists.map((p) => <section class="block ix" key={p.id}><div class="ix-h"><h2>{p.name}</h2><Btn small icon="trash" k={'d' + p.id} onClick={() => confirm('Удалить плейлист?', p.name, [{ label: 'Удалить', kind: 'danger', run: () => save({ playlists: core.settings.get().playlists.filter((x) => x.id !== p.id) }) }])}>Удалить</Btn></div><p class="muted url-t">{p.url}</p></section>)}
+    <Block title="Добавить плейлист" text="Ссылка на M3U от провайдера или с вашего сервера. Приложение не содержит собственных каналов."><Field label="Ссылка" mode="url" k="plu" value={url} onInput={setUrl} onCommit={setUrl} placeholder="https://" /><Field label="Название" k="pln" value={name} onInput={setName} onCommit={setName} /><div class="acts"><Btn kind="primary" icon="plus" k="pla" onClick={add}>Добавить</Btn></div></Block>
+  </>;
+}
+const Sync = () => <Block title="Google Диск" text="Избранное, история, места остановки и настройки будут одинаковыми на всех устройствах. Данные лежат в скрытой папке приложения на вашем Диске, другие файлы ему не видны. Туда же попадают адреса, API-ключи и пароли подключённых служб, чтобы не вводить их заново."><Google /></Block>;
+function Transfer() {
+  const exp = () => {
+    const a = document.createElement('a'), u = URL.createObjectURL(new Blob([core.settings.exportJson()], { type: 'application/json' }));
+    a.href = u; a.download = 'homebox-lampa.json'; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(() => URL.revokeObjectURL(u), 5000);
+  };
+  const imp = (t: string): boolean => { try { core.settings.importJson(t); toast('Настройки загружены'); return true; } catch (e) { toast('Файл не подошёл: ' + errText(e), 'bad'); return false; } };
+  return <>
+    <Block title="Передать настройки на другое устройство" text="Оба устройства должны быть в одной домашней сети. Вместе с настройками передаются пароли и API-ключи подключённых служб."><PairHost /></Block>
+    <Block title="Получить по коду"><PairReceive /></Block>
+    {!ui.tv && <Block title="Файл настроек" text="В файле есть ключи и пароли в открытом виде, храните его у себя."><div class="acts"><Btn icon="download" k="exp" onClick={exp}>Сохранить файл</Btn>
+      <Btn icon="share" k="imp" onClick={() => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = () => { const f = i.files && i.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { imp(String(r.result)); }; r.readAsText(f); }; i.click(); }}>Загрузить из файла</Btn>
+      <Btn kind="plain" k="paste" onClick={() => dialog((close) => <Paste close={close} imp={imp} />)}>Вставить текстом</Btn></div></Block>}
+  </>;
+}
+function Paste({ close, imp }: { close: () => void; imp: (t: string) => boolean }) {
+  const [t, set] = useState('');
+  return <Modal onClose={close} label="Вставить настройки"><h2>Вставить настройки</h2><textarea data-f data-af class="ta" rows={6} value={t} aria-label="Текст настроек" onInput={(e) => set((e.target as HTMLTextAreaElement).value)} /><div class="acts"><Btn kind="primary" onClick={() => { if (imp(t)) close(); }}>Загрузить</Btn><Btn kind="plain" onClick={close}>Отмена</Btn></div></Modal>;
+}
+function About() {
+  return <section class="block about"><Lamp /><div><h2>Хоум Бокс Лампа</h2><p>Версия 1.0, {core.platform.deviceName}</p>
+    <p class="muted">Приложение ничего не хранит на своих серверах, их нет. Каталог, торренты и видео идут напрямую между этим устройством и службами, которые вы подключили.</p>
+    <p class="muted">Данные и изображения фильмов, сериалов и людей: TMDB (themoviedb.org).</p>
+    <p class="muted" lang="en">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+    <div class="acts"><Btn icon="refresh" k="ob" onClick={() => router.push({ name: 'onboarding' })}>Пройти настройку заново</Btn></div></div></section>;
+}
