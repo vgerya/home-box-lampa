@@ -41,14 +41,18 @@ export interface Download { hash: string; name: string; progress: number /*0-1*/
 
 export interface Channel { id: string; name: string; group?: string; logo?: string; url: string }
 
-export interface PlayItem { url: string; title: string; subtitle?: string; poster?: string; card?: Card; season?: number; episode?: number; hash?: string; fileIndex?: number; startAt?: number; live?: boolean }
-export interface PlayResult { position: number; duration: number; ended: boolean; index: number; error?: string }
+export interface PlayItem { url: string; title: string; subtitle?: string; poster?: string; card?: Card; season?: number; episode?: number; hash?: string; fileIndex?: number; startAt?: number; live?: boolean; chapters?: () => Promise<Chapter[]> }
+export interface PlayResult { position: number; duration: number; ended: boolean; index: number; error?: string; failed?: boolean /* playback broke, the player itself has already said so */ }
 
 export interface HistoryEntry { card: Card; season?: number; episode?: number; position: number; duration: number; updatedAt: number; hash?: string; fileIndex?: number; torrentTitle?: string; link?: string }
 export type ListName = 'favorite' | 'later';
 
+export interface TorrServerEntry { id: string; name: string; url: string; user?: string; pass?: string }
+export interface TorrServerHealth { id: string; online: boolean; latencyMs?: number; version?: string; message?: string }
+export interface Chapter { title?: string; start: number /* sec */ }
 export interface Settings {
   language: string; region: string; tmdbKey: string; tmdbProxy: string; omdbKey: string;
+  torrservers?: TorrServerEntry[]; /* synced list; torrserverUrl/User/Pass always mirror the active entry */ torrserverId?: string; /* active entry, PER DEVICE */
   torrserverUrl: string; torrserverUser: string; torrserverPass: string;
   indexers: { id: string; kind: 'jackett' | 'prowlarr' | 'torrserver' | 'archive'; name: string; url: string; apiKey: string; enabled: boolean }[];
   qbitUrl: string; qbitUser: string; qbitPass: string; qbitCategory: string;
@@ -87,6 +91,10 @@ export interface Core {
     streamUrl(hash: string, file: TorrFile): string;
     preload(hash: string, file: TorrFile): Promise<void>;
     list(): Promise<TorrStatus[]>; remove(hash: string): Promise<void>;
+    servers(): { items: TorrServerEntry[]; activeId?: string }; saveServer(e: Omit<TorrServerEntry, 'id'> & { id?: string }): TorrServerEntry; removeServer(id: string): void;
+    useServer(id: string): void; // instant, per device
+    health(): Promise<TorrServerHealth[]>; // all in parallel, short timeout
+    chapters(hash: string, file: TorrFile): Promise<Chapter[]>; // [] when the file has none
     boost(): Promise<TestResult>; // tune for max speed
   };
   downloads: {

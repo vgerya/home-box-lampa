@@ -10,6 +10,18 @@
 - IINA has no exit signal for a closed window; the lost IPC socket is used instead.
 - `hls.js` is a local file loaded on demand, in mac/web only.
 
+- **Mac requests**: a browser opens at most 6 connections to the app, so `http()` sends `/api/http/start` and all answers come back as JSON lines in the one open `/api/alive` stream. `/api/http` is used only until that stream is open. Without this a network scan blocks the whole UI.
+- `PlayResult.failed`: the player showed an error and was closed; the UI then offers another TorrServer if the active one is down.
+
+## Timeline (parts, end time, fast seek)
+- Maths in `player/timeline.ts`, mirrored in `Timeline.java`; keep both in step. Tests: `tests/platform/timeline.test.ts`, `scripts/test-android-http.sh`.
+- `PlayItem.chapters()` is called only after the item is open. Android asks through a `chapters` event and gets the list by a `chapters` call. Fewer than two usable chapters means ten equal parts.
+- Keys only move a preview; one seek is sent on release. `settle()` stops "next part" from sticking when the player lands on the key frame before a mark.
+- AVPlay allows no call during a seek: `whenIdle` queues them. No crop mode on TV, because `setDisplayRect` must stay inside the screen.
+- End time uses the device clock and locale, divides by speed, and moves on while paused.
+- mpv shows remaining time on seek; mpv and IINA read chapters from the file. VLC (Mac and Android) and MX get nothing beyond title and position: no end time, no equal parts.
+- `node scripts/test-player.mjs` runs the overlay in Chrome against an AVPlay mock with these rules, and on a real `<video>`.
+
 ## For UI and core
 - `PlayResult.error` is set only when the player did not already show the error itself.
 - `http` timeouts reject with `name === 'TimeoutError'`.

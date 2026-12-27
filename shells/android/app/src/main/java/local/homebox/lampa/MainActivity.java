@@ -173,6 +173,7 @@ public class MainActivity extends ComponentActivity {
                 case "ips": new Thread(() -> answer(n, ips(), null)).start(); break;
                 case "players": answer(id, players(), null); break;
                 case "play": play(id, a); break;
+                case "chapters": PlayerActivity.chapters(a.getInt("index"), a.getJSONArray("list")); answer(id, true, null); break;
                 case "open": answer(id, openUrl(a.getString("url")), null); break;
                 case "exit": finishAndRemoveTask(); break;
                 default: answer(id, null, "Неизвестная команда");
@@ -225,6 +226,7 @@ public class MainActivity extends ComponentActivity {
             PlayerActivity.startIndex = index;
             PlayerActivity.listener = new PlayerActivity.Listener() {
                 @Override public void progress(JSONObject r) { send("progress", r); }
+                @Override public void wantChapters(int i) { try { send("chapters", new JSONObject().put("index", i)); } catch (JSONException ignored) { } }
                 @Override public void closed(JSONObject r) { finishPlay(r, null); }
             };
             startActivity(new Intent(this, PlayerActivity.class));

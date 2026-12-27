@@ -5,6 +5,7 @@ import { Icon, Lamp } from '../icons';
 import { setLight } from '../light';
 import { needTorrserver, playDirect, sendDownload } from '../play';
 import { router } from '../router';
+import { ServerSwitch } from '../servers';
 import { core, ui, useActive, useQuery, useSettings } from '../store';
 import { Q_LABEL, cx, date, hasEpisode, prefers, refKey, seasonText, size, tvWarnings } from '../util';
 
@@ -41,7 +42,7 @@ export function Torrents({ card, season: s0, episode, mode = 'watch' }: { card: 
   const row = (r: TorrentResult, i: number) => <TorrentRow key={r.key} r={r} card={card} season={season ? +season : undefined} episode={episode} dl={mode === 'download'} af={i === 0} />;
   return (
     <Screen cls="torrents">
-      <Head title={mode === 'download' ? 'Что скачать' : 'Торренты'} sub={<>{card.title}{card.year ? `, ${card.year}` : ''}{episode != null && `, серия ${episode}`}</>} />
+      <Head title={mode === 'download' ? 'Что скачать' : 'Торренты'} sub={<>{card.title}{card.year ? `, ${card.year}` : ''}{episode != null && `, серия ${episode}`}</>}>{mode !== 'download' && <ServerSwitch />}</Head>
       {(res.length > 0 || (q.data && season)) && <div class="filters" data-group data-mem data-scroll="x">
         {card.type === 'tv' && <Pick title="Сезон" value={season} onPick={setSeason} opts={[{ v: '', label: 'Все' }].concat(seasons.map((x) => ({ v: String(x), label: String(x) })))} />}
         <Pick title="Качество" value={qual} onPick={setQual} opts={[{ v: '', label: 'Любое' }].concat(['2160p', '1080p', '720p', '480p'].filter((x) => x === qual || res.some((r) => r.info.quality === x)).map((x) => ({ v: x, label: Q_LABEL[x] })))} />

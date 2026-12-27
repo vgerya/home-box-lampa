@@ -19,13 +19,24 @@
 - TMDB has no monthly trending. The row "Популярные новинки месяца" is the most popular of what was released or aired in the last 30 days.
 - Without a TMDB key: Cinemeta, English texts, no person pages.
 
+## Several TorrServers (`src/core/servers.ts`)
+- `torrserverUrl/User/Pass` mirror the active entry. Setting a URL: an address already in the list is activated; an entry that never answered on this device, or one with the same host, is corrected; any other address becomes a new active entry. Setting `''` disconnects this device and keeps the list. Invalid addresses are ignored (`saveServer` throws a Russian message).
+- The former single address is migrated on first start; a Drive file of the old format is understood too.
+- The list syncs per entry with tombstones; the active id does not. `localhost` entries stay on their device; pairing sends them with the LAN address under a new id.
+- No choice yet on a device: the first server that answers with a working password is taken. An existing choice never changes by itself. If the active entry is deleted, the device counts as having no choice.
+- A hash is bound to the server on which `add()` or `waitFiles()` opened it; `status`, `streamUrl`, `preload`, `chapters` and viewed marks follow that binding after a switch. To move playback to another server: `useServer(id)`, then `add(link)` again. A hash taken from `list()` opens on the server whose list it was. Bindings do not survive a restart.
+- `health()`: `/echo` plus a request that needs the password, 3 s each. A wrong password gives `online: false` with a message.
+- `chapters()`: TorrServer's `/ffp/{hash}/{index}` (chapters since MatriX.135), only when the `ffprobe` program is installed next to TorrServer; otherwise `[]`, so the player falls back to 10 equal parts. Gives up after 15 s. Do not await it before playback. MKV/MP4 parsing in the app is not possible: `platform.http` returns text, which corrupts binary data.
+
 ## Sync
 - Scope `drive.appdata`, one file `homebox-sync.json`. Per-item last-write-wins with tombstones (kept 180 days), settings per key. Drive has no conditional writes, so core checks the version before writing, reads back afterwards and repeats; every device keeps full state, so a lost write is repaired at its next sync.
 - API keys and service passwords **are** in that file (the user's private app data). The Google refresh token never is: it stays in local storage and goes to another device only through pairing (plain HTTP inside the LAN, protected by the one-time code).
-- Not synced: `player`, `syncEnabled`, addresses on localhost. If an indexer has a localhost URL, the whole indexer list stays local; discovery therefore returns LAN addresses.
+- Not synced: `player`, `syncEnabled`, the active TorrServer, addresses on localhost. If an indexer has a localhost URL, the whole indexer list stays local; discovery therefore returns LAN addresses.
 - The Google client must be of type "TVs and Limited Input devices", with Drive API enabled. While the consent screen is in "Testing", Google expires refresh tokens after 7 days: publish the app.
 - `disconnect()` forgets the token on this device only and does not revoke it, which would disconnect the others.
-- Build-time keys: `VITE_GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CLIENT_SECRET`, `VITE_TMDB_KEY`. Anything built in can be extracted from the bundle.
+- Build-time values: `VITE_GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CLIENT_SECRET`, `VITE_TMDB_KEY`, `VITE_TORRSERVER_URL`, `VITE_QBIT_URL` (from the git-ignored `.env.local`). The TorrServer address is taken only on a device that never had a server and only after it has answered (4 tries, 4 s apart); the qBittorrent address is a default that any saved, cleared or received value replaces and that is never synced or exported.
+- Discovery also asks qBittorrent on port 8091, but only on hosts that have already answered something.
+- Anything built in can be extracted from the bundle.
 
 ## What the platform must do
 - `http`: return `set-cookie` in headers if possible, otherwise keep cookies itself; follow redirects; allow `Cookie`, `Origin` and `Referer` headers or ignore them silently.

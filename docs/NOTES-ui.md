@@ -16,6 +16,16 @@
 - `webSeed` results play through `directPlay`, show no seeder count and rank as if they had 5 seeders. Finished downloads use `localFiles` first.
 - Progress is saved at most every 8 s, on item change and on close.
 
+- Several TorrServers (`src/ui/servers.tsx`): one shared health check, every 20 s while a watching screen is visible. The switcher is hidden with one server; OK opens the list on an online alternative, second OK switches. After a failure the UI offers "Смотреть через …" and never switches by itself. A switch on the files screen re-adds the torrent to the new server.
+- `PlayItem.chapters` is passed lazily for TorrServer files and never awaited here.
+- Mock flags: `&down=1` active server offline, `&one=1` single server.
+
+- `useCore` compares event counters after mounting: a change between the first render and the effect is not lost.
+- `data-scroll` areas have scroll anchoring off, and `focusEl` checks 420 ms later that the focused element is on the screen.
+
+## Tests of the whole app
+`npm run test:e2e` (Linux, root, about 10 minutes): real bundle and Go app against mocked services, see `docs/TEST-REPORT.md`.
+
 ## Checked
 Headless Chromium 1243, not Chromium 63: keyboard journeys in TV layout with the missing APIs deleted, a shorter one on laptop, touch layout by screenshots. Bundle searched for features Chromium 63 lacks. The real `main.tsx` with real core starts and shows its error state; the catalogue host was blocked here.
 

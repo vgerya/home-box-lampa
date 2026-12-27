@@ -29,7 +29,8 @@ import org.json.JSONObject;
 final class Http {
     interface Done { void done(JSONObject result, String error); }
     private static final int MAX = 48 << 20;
-    private final ThreadPoolExecutor pool = new ThreadPoolExecutor(32, 32, 20, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
+    // more than the 48 parallel probes of the network scan: a request that waits here would miss its own deadline
+    private final ThreadPoolExecutor pool = new ThreadPoolExecutor(64, 64, 20, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
     private final OkHttpClient client = new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(true).build();
     private final Map<Integer, Job> jobs = new ConcurrentHashMap<>();
 

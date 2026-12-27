@@ -85,7 +85,7 @@ export function createQbit(platform: Platform, http: Http, settings: () => Setti
     if (res.status === 401 || res.status === 403) {
       const c = conn();
       if (c.key) throw new CoreError('qBittorrent не принял API-ключ. Создайте новый в его настройках веб-интерфейса', 'auth');
-      throw new CoreError(!c.user ? 'qBittorrent требует вход: укажите логин и пароль в настройках. ' + BLOCKED : BLOCKED, 'auth');
+      throw new CoreError(!c.user ? 'qBittorrent отвечает, но требует вход: укажите в настройках логин и пароль его веб-интерфейса. В версии 5.2 и новее вместо них подойдёт API-ключ (qbt_…) в поле пароля. Без пароля можно войти, если в qBittorrent добавить адрес этого устройства в «Пропускать аутентификацию клиентов из белого списка подсетей»' : BLOCKED, 'auth');
     }
     if (res.status === 404) throw new CoreError('qBittorrent не нашёл эту загрузку: возможно, она удалена', 'notfound');
     if (res.status === 415) throw new CoreError('qBittorrent не смог прочитать торрент-файл', 'link');

@@ -7,6 +7,7 @@ export function parseM3u(text: string, baseUrl = '', idPrefix = ''): Channel[] {
   const out: Channel[] = [];
   const used: Record<string, number> = {};
   let name = '', logo = '', group = '', pending = false;
+  const m3u = /^\s*#EXT/i.test(text.replace(/^\uFEFF/, '')); // otherwise only full links count: a login page is not a list of channels
   text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/).forEach((rawLine) => {
     const line = rawLine.trim();
     if (!line) return;
@@ -26,7 +27,7 @@ export function parseM3u(text: string, baseUrl = '', idPrefix = ''): Channel[] {
     if (/^#EXTGRP\s*:/i.test(line)) { if (!group) group = line.replace(/^#EXTGRP\s*:\s*/i, ''); return; }
     if (line[0] === '#') return;
     let url = line.split('|')[0].trim(); // "url|User-Agent=..." is a player-specific extension
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) { try { url = new URL(url, baseUrl).href; } catch { url = ''; } }
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) { if (!m3u && !pending) return; try { url = new URL(url, baseUrl).href; } catch { url = ''; } }
     if (/^(?:https?|rtmps?|rtsp|rtp|udp|mms|mmsh):/i.test(url)) {
       let id = idPrefix + hashStr(url);
       used[id] = (used[id] || 0) + 1;

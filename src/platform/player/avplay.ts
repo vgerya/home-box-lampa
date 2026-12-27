@@ -27,35 +27,41 @@ export function avplayEngine(host: HTMLElement): Engine {
   const av = W.webapis.avplay;
   const obj = document.createElement('object');
   obj.type = 'application/avplayer'; host.insertBefore(obj, host.firstChild);
-  let ev: EngineEvents | null = null, url = '', gen = 0, prepared = false, busy = false, queued = -1, pending = -1, want = true, durMs = 0;
+  let ev: EngineEvents | null = null, url = '', gen = 0, seekId = 0, lastMs = 0, waiting: (() => void)[] = [], starting: (() => void) | null = null, known: Tracks = { audio: [], text: [] }, prepared = false, busy = false, queued = -1, pending = -1, want = true, durMs = 0;
   let audioId = '', textId = '', startMs = 0, retried = false;
   const state = (): string => { try { return av.getState(); } catch { return 'NONE'; } };
   const saver = (off: boolean) => quiet(() => { const c = W.webapis.appcommon, s = c.AppCommonScreenSaverState; c.setScreenSaver(off ? s.SCREEN_SAVER_OFF : s.SCREEN_SAVER_ON); });
   const extra = (s: unknown): any => { try { return typeof s === 'string' ? JSON.parse(s) : s || {}; } catch { return {}; } };
 
   function rect() { quiet(() => av.setDisplayRect(0, 0, 1920, 1080)); }
+  /** AVPlay accepts no other call until a seek has answered, so everything else waits here. */
+  const whenIdle = (fn: () => void) => { if (busy) waiting.push(fn); else fn(); };
+  function begin(ms: number, done: (failed: boolean) => void) {
+    const g = gen, id = ++seekId; busy = true; pending = ms;
+    const fin = (failed: boolean) => { if (g !== gen || id !== seekId) return; busy = false; if (!failed) lastMs = ms; done(failed); };
+    try { av.seekTo(Math.floor(ms), () => fin(false), () => fin(true)); } catch { fin(true); }
+  }
+  function settled() {
+    pending = -1; const l = waiting; waiting = [];
+    l.forEach((f) => { if (prepared) f(); });
+    if (prepared && want && state() === 'PAUSED') quiet(() => av.play());
+  }
   function seek(ms: number) {
     if (!prepared) { startMs = ms; return; }
     if (busy) { queued = ms; return; }
-    const g = gen; busy = true; pending = ms;
     if (ev) ev.buffering(-1);
-    const fin = (failed: boolean) => {
-      if (g !== gen) return;
-      busy = false;
+    begin(ms, () => {
       if (queued >= 0) { const q = queued; queued = -1; seek(q); return; }
-      pending = -1;
-      if (ev) ev.buffering(null);
-      if (failed && state() === 'PAUSED' && want) quiet(() => av.play());
-    };
-    try { av.seekTo(Math.floor(ms), () => fin(false), () => fin(true)); } catch { fin(true); }
+      settled(); if (ev) ev.buffering(null);
+    });
   }
   function start() {
     want = true; saver(true);
     try { av.play(); ev && ev.playing(true); } catch (e) { ev && ev.error(avError(e), unsupported(e)); }
   }
   function open(item: PlayItem, events: EngineEvents) {
-    ev = events; url = item.url; const g = ++gen; prepared = false; busy = false; queued = pending = -1; want = true; durMs = 0; audioId = textId = '';
-    startMs = Math.max(0, (item.startAt || 0) * 1000); retried = false;
+    waiting = []; starting = null; known = { audio: [], text: [] }; ev = events; url = item.url; const g = ++gen; prepared = false; busy = false; queued = pending = -1; want = true; durMs = 0; audioId = textId = '';
+    startMs = lastMs = Math.max(0, (item.startAt || 0) * 1000); retried = false;
     const alive = () => g === gen && !!ev;
     const boot = () => {
       try {
@@ -65,8 +71,8 @@ export function avplayEngine(host: HTMLElement): Engine {
           onbufferingprogress: (p: number) => { if (alive()) ev!.buffering(Number(p) || 0); },
           onbufferingcomplete: () => { if (alive() && !busy) ev!.buffering(null); },
           onstreamcompleted: () => { if (!alive()) return; quiet(() => av.stop()); prepared = false; ev!.ended(); },
-          oncurrentplaytime: () => {},
-          onerror: (e: unknown) => { if (alive()) { prepared = false; ev!.error(avError(e), unsupported(e)); } },
+          oncurrentplaytime: (ms: number) => { if (alive() && !busy && Number(ms) > 0) lastMs = Number(ms); },
+          onerror: (e: unknown) => { if (alive()) { startMs = queued >= 0 ? queued : pending >= 0 ? pending : lastMs; /* resume and history continue from here */ prepared = false; busy = false; ev!.error(avError(e), unsupported(e)); } },
           onevent: () => {},
           onsubtitlechange: (ms: number, text: string, type: unknown) => { if (alive() && String(type) !== '1') ev!.subtitle(cleanSub(text), Number(ms) || 4000); },
           ondrmevent: () => {},
@@ -82,9 +88,9 @@ export function avplayEngine(host: HTMLElement): Engine {
           if (!alive()) return;
           prepared = true; durMs = 0; quiet(() => { durMs = Number(av.getDuration()) || 0; });
           quiet(() => av.setSilentSubtitle(true));
-          const go = () => { if (!alive()) return; ev!.buffering(null); if (want) start(); ev!.ready(); setTimeout(() => alive() && ev!.tracks(), 1500); };
+          const go = () => { if (!alive()) return; starting = null; const q = queued; queued = -1; pending = -1; const l = waiting; waiting = []; ev!.buffering(null); if (want) start(); l.forEach((f) => f()); ev!.ready(); setTimeout(() => alive() && ev!.tracks(), 1500); if (q >= 0) seek(q); };
           if (startMs > 0 && !item.live && (!durMs || startMs < durMs - 5000)) {
-            const t = startMs; try { av.seekTo(Math.floor(t), go, go); } catch { go(); }
+            starting = go; begin(startMs, go);
           } else go();
         }, (e: unknown) => {
           if (!alive()) return;
@@ -101,10 +107,13 @@ export function avplayEngine(host: HTMLElement): Engine {
     if (!prepared || !ev) return;
     if (document.hidden) {
       if (asleep) return;
-      asleep = true; wasPlaying = state() === 'PLAYING'; quiet(() => { resumeAt = av.getCurrentTime(); }); quiet(() => av.suspend());
+      asleep = true; wasPlaying = want; resumeAt = lastMs;
+      // the answer to an unfinished seek may never come
+      if (busy) { resumeAt = queued >= 0 ? queued : pending; seekId++; busy = false; queued = pending = -1; waiting = []; } else quiet(() => { resumeAt = av.getCurrentTime(); });
+      quiet(() => av.suspend());
     } else if (asleep) {
       asleep = false;
-      const back = () => { rect(); if (!wasPlaying) quiet(() => av.pause()); ev && ev.playing(wasPlaying); };
+      const back = () => { rect(); if (!wasPlaying) quiet(() => av.pause()); if (starting) starting(); /* went to the background before the first picture */ else if (ev) { ev.buffering(null); ev.playing(wasPlaying); } };
       try { av.restore(url, resumeAt, !wasPlaying); back(); } catch (e) { ev.error('Не удалось продолжить после паузы приложения. Нажмите «Повторить».'); }
     }
   };
@@ -113,12 +122,13 @@ export function avplayEngine(host: HTMLElement): Engine {
   const close = () => { gen++; ev = null; prepared = false; quiet(() => av.stop()); quiet(() => av.close()); saver(false); };
   return {
     open, close,
-    play: () => { want = true; if (prepared) start(); },
-    pause: () => { want = false; if (!prepared) return; quiet(() => av.pause()); saver(false); ev && ev.playing(false); },
+    play: () => { want = true; if (prepared) whenIdle(() => { if (want) start(); }); },
+    pause: () => { want = false; if (!prepared) return; whenIdle(() => { if (!want) quiet(() => av.pause()); }); saver(false); ev && ev.playing(false); },
     seek: (s) => seek(s * 1000),
-    position: () => { if (!prepared) return startMs / 1000; if (queued >= 0) return queued / 1000; if (pending >= 0) return pending / 1000; try { return (Number(av.getCurrentTime()) || 0) / 1000; } catch { return 0; } },
-    duration: () => { if (!durMs && prepared) quiet(() => { durMs = Number(av.getDuration()) || 0; }); return durMs / 1000; },
+    position: () => { if (!prepared) return startMs / 1000; if (queued >= 0) return queued / 1000; if (pending >= 0) return pending / 1000; try { return (Number(av.getCurrentTime()) || 0) / 1000; } catch { return lastMs / 1000; } },
+    duration: () => { if (!durMs && prepared && !busy) quiet(() => { durMs = Number(av.getDuration()) || 0; }); return durMs / 1000; },
     tracks(): Tracks {
+      if (busy) return known;
       const audio: Track[] = [], text: Track[] = [], cur: Record<string, string> = {};
       try { Array.prototype.slice.call(av.getCurrentStreamInfo() || []).forEach((t: any) => { cur[t.type] = String(t.index); }); } catch { /* not playing yet */ }
       info().forEach((t: any) => {
@@ -130,24 +140,23 @@ export function avplayEngine(host: HTMLElement): Engine {
         } else if (t.type === 'TEXT') text.push({ id, label: text.length + 1 + '. ' + (langName(x.track_lang || x.language) || 'Субтитры'), active: textId === id });
       });
       if (audio.length && !audio.some((a) => a.active)) audio[0].active = true;
-      return { audio, text };
+      return (known = { audio, text });
     },
-    selectAudio(id) {
+    selectAudio: (id) => whenIdle(() => {
       const paused = state() === 'PAUSED';
       try { if (paused) av.play(); av.setSelectTrack('AUDIO', Number(id)); audioId = id; if (paused) av.pause(); }
       catch (e) { ev && ev.subtitle('', 0); }
-    },
+    }),
     selectText(id) {
       textId = id || '';
-      if (id == null) { quiet(() => av.setSilentSubtitle(true)); return; }
-      quiet(() => av.setSilentSubtitle(false)); quiet(() => av.setSelectTrack('TEXT', Number(id)));
+      whenIdle(() => {
+        if (id == null) { quiet(() => av.setSilentSubtitle(true)); return; }
+        quiet(() => av.setSilentSubtitle(false)); quiet(() => av.setSelectTrack('TEXT', Number(id)));
+      });
     },
-    aspects: () => [{ id: 'PLAYER_DISPLAY_MODE_LETTER_BOX', label: 'Вписать целиком' }, { id: 'zoom', label: 'Увеличить без полос' }, { id: 'PLAYER_DISPLAY_MODE_FULL_SCREEN', label: 'Растянуть на весь экран' }],
-    setAspect(id) {
-      // "zoom": a 2.39:1 film fills 1080 lines when the 16:9 rect is enlarged; it is cropped at the sides.
-      if (id === 'zoom') { quiet(() => av.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX')); quiet(() => av.setDisplayRect(-320, -180, 2560, 1440)); }
-      else { rect(); quiet(() => av.setDisplayMethod(id)); }
-    },
+    aspects: () => [{ id: 'PLAYER_DISPLAY_MODE_LETTER_BOX', label: 'Вписать целиком' }, { id: 'PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO', label: 'Автоматически' }, { id: 'PLAYER_DISPLAY_MODE_FULL_SCREEN', label: 'Растянуть на весь экран' }],
+    // no crop mode: AVPlay rejects a picture rectangle that leaves the screen
+    setAspect: (id) => whenIdle(() => quiet(() => av.setDisplayMethod(id))),
     destroy() { document.removeEventListener('visibilitychange', vis); if (obj.parentNode) obj.parentNode.removeChild(obj); },
   };
 }

@@ -1,10 +1,13 @@
 import type { Found, HttpResponse, Platform, Settings } from './types';
 import { type Http, isOk } from './http';
+import { builtInServer } from './torrserver';
 import { endpoint, isIp, isObj, str, within } from './util';
 
 type Kind = Found['kind'];
 export const PAIR_PORT = 8097;
 const PORTS: [Kind, number][] = [['torrserver', 8090], ['homebox', PAIR_PORT], ['jackett', 9117], ['prowlarr', 9696], ['qbittorrent', 8080]];
+/** Second usual places, tried only where something has answered: a full scan of one more port would take several seconds. */
+const EXTRA: [Kind, number][] = [['qbittorrent', 8091]];
 const PATHS: Record<Kind, string> = { torrserver: '/echo', homebox: '/homebox/hello', jackett: '/UI/Login', prowlarr: '/', qbittorrent: '/' };
 
 /** Recognises a service by its answer, so an unrelated web server on the same port is not offered. */
@@ -38,7 +41,8 @@ export function createDiscovery(platform: Platform, http: Http, settings: () => 
 
     // 1. addresses used before; this device by its LAN address (other devices can use that one), then localhost
     const s = settings();
-    const known: [Kind, string, number][] = [['torrserver', s.torrserverUrl, 8090], ['qbittorrent', s.qbitUrl, 8080]];
+    const known: [Kind, string, number][] = [['torrserver', s.torrserverUrl || builtInServer(), 8090], ['qbittorrent', s.qbitUrl, 8080]];
+    (s.torrservers || []).forEach((x) => known.push(['torrserver', x.url, 8090]));
     s.indexers.forEach((i) => { if (i.kind === 'jackett' || i.kind === 'prowlarr') known.push([i.kind, i.url, i.kind === 'jackett' ? 9117 : 9696]); });
     known.forEach(([k, url, port]) => {
       const e = endpoint(url, port);
@@ -55,17 +59,25 @@ export function createDiscovery(platform: Platform, http: Http, settings: () => 
     }));
 
     let done = 0, next = 0;
+    const alive: Record<string, true> = {};
+    const probe = async (j: { kind: Kind; base: string; ms: number }): Promise<void> => {
+      try {
+        const res = await http({ url: j.base + PATHS[j.kind], timeoutMs: j.ms, signal }, 'Поиск');
+        const label = identify(j.kind, res);
+        const local = /\/\/127\./.test(j.base);
+        // the same service on this device, already found by its LAN address
+        const dup = found.some((f) => f.kind === j.kind && (f.url === j.base || (local && own.some((ip) => f.url.indexOf(`//${ip}:`) >= 0))));
+        if (label && !dup && !(signal && signal.aborted)) { const f = { kind: j.kind, url: j.base, label }; found.push(f); onFound(f); }
+        const host = new URL(j.base).hostname;
+        if (!alive[host]) {
+          alive[host] = true;
+          for (const [k, p] of EXTRA) if ((!only || k === only) && !seen[k + `http://${host}:${p}`]) { seen[k + `http://${host}:${p}`] = true; await probe({ kind: k, base: `http://${host}:${p}`, ms: 2000 }); }
+        }
+      } catch { /* nobody there */ }
+    };
     const work = async (end: number) => {
       while (next < end && !(signal && signal.aborted)) {
-        const j = jobs[next++];
-        try {
-          const res = await http({ url: j.base + PATHS[j.kind], timeoutMs: j.ms, signal }, 'Поиск');
-          const label = identify(j.kind, res);
-          const local = /\/\/127\./.test(j.base);
-          // the same service on this device, already found by its LAN address
-          const dup = local && found.some((f) => f.kind === j.kind && own.some((ip) => f.url.indexOf(`//${ip}:`) >= 0));
-          if (label && !dup && !(signal && signal.aborted)) { const f = { kind: j.kind, url: j.base, label }; found.push(f); onFound(f); }
-        } catch { /* nobody there */ }
+        await probe(jobs[next++]);
         done++;
         if (onProgress && !(signal && signal.aborted) && (done % 10 === 0 || done === jobs.length)) onProgress(done, jobs.length);
       }

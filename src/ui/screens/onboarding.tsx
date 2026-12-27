@@ -4,6 +4,7 @@ import { Icon, Lamp } from '../icons';
 import { forgetFocus } from '../nav';
 import { router } from '../router';
 import { Discover, Google, PairReceive } from '../setup';
+import { setMainUrl } from '../servers';
 import { core, useCore, useSettings } from '../store';
 import { cx, lsSet } from '../util';
 
@@ -21,7 +22,7 @@ export function Onboarding() {
       <div class="onb-r" key={step}>
         {step === 0 && <><h1 class="title title-l">Подключим TorrServer</h1><p class="lead">Это программа на вашем компьютере, роутере или приставке. Она превращает торрент в видео, которое можно смотреть сразу.</p>
           <Discover auto only={['torrserver', 'homebox']} onReceive={() => { setStep(1); setWay('code'); }} />
-          <Field label="Или введите адрес" mode="url" k="turl" placeholder="http://192.168.1.10:8090" value={s.torrserverUrl} onCommit={(v) => core.settings.set({ torrserverUrl: v })} />
+          <Field label="Или введите адрес" mode="url" k="turl" placeholder="http://192.168.1.10:8090" value={s.torrserverUrl} onCommit={setMainUrl} />
           {s.torrserverUrl && <TestBtn k="tt" run={() => core.torrserver.test()} />}
           <div class="acts onb-n"><Btn kind={s.torrserverUrl ? 'primary' : 'soft'} k="next" af onClick={() => go(1)}>{s.torrserverUrl ? 'Дальше' : 'Пропустить'}</Btn></div></>}
         {step === 1 && <><h1 class="title title-l">Уже пользуетесь на другом устройстве?</h1><p class="lead">Заберите оттуда адреса и ключи, а избранное и историю держите общими через Google Диск.</p>

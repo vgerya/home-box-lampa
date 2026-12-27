@@ -20,6 +20,7 @@ export function initStore(c: Core, force?: Layout) {
   };
   calc();
   window.addEventListener('resize', calc);
+  (['settings', 'library', 'sync'] as const).forEach((ev) => c.on(ev, () => { version[ev]++; }));
   c.on('settings', () => { const k = catKey(); if (k !== lastCat) { lastCat = k; cache.clear(); bump(); } });
   lastCat = catKey();
 }
@@ -28,7 +29,12 @@ let lastCat = '';
 
 export const useForce = () => useReducer<number, void>((n) => n + 1, 0)[1] as () => void;
 export function useLayout(): Layout { const f = useForce(); useEffect(() => { layoutSubs.add(f); return () => { layoutSubs.delete(f); }; }, []); return ui.layout; }
-export function useCore(ev: 'settings' | 'library' | 'sync') { const f = useForce(); useEffect(() => core.on(ev, () => f()), [ev]); }
+const version = { settings: 0, library: 0, sync: 0 };
+export function useCore(ev: 'settings' | 'library' | 'sync') {
+  const f = useForce(), seen = version[ev];
+  // effects run after painting: a change that happened in between would be lost
+  useEffect(() => { if (version[ev] !== seen) f(); return core.on(ev, () => f()); }, [ev]);
+}
 export function useSettings(): Settings { useCore('settings'); return core.settings.get(); }
 
 /** false while a screen is kept mounted underneath another one */

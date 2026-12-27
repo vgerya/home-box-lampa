@@ -1,10 +1,13 @@
 import type { Settings } from './types';
 import type { Store } from './store';
+import { type Servers, type SrvMap, createServers } from './servers';
 import { CoreError, arr, isLoopback, isObj, stable, str } from './util';
 
 type Key = keyof Settings;
 /** Values that make sense on one device only: never synced, exported or paired. */
-export const DEVICE_KEYS: Key[] = ['player', 'syncEnabled'];
+export const DEVICE_KEYS: Key[] = ['player', 'syncEnabled', 'torrserverId'];
+/** Kept in the server list (servers.ts), not among the plain values. */
+const SERVER_KEYS: Key[] = ['torrservers', 'torrserverId', 'torrserverUrl', 'torrserverUser', 'torrserverPass'];
 export interface Stamped { v: unknown; t: number }
 
 export const ARCHIVE_INDEXER = { id: 'archive', kind: 'archive' as const, name: 'Internet Archive', url: 'https://archive.org', apiKey: '', enabled: true };
@@ -19,13 +22,15 @@ export function defaults(): Settings {
     googleClientId: '', googleClientSecret: '', syncEnabled: false,
   };
 }
-const KEYS = Object.keys(defaults()) as Key[];
+const KEYS = (Object.keys(defaults()) as Key[]).filter((k) => SERVER_KEYS.indexOf(k) < 0);
 // Keys given at build time are used while the user has not entered their own.
 const BUILD: Partial<Settings> = {
   tmdbKey: import.meta.env.VITE_TMDB_KEY || '',
   googleClientId: import.meta.env.VITE_GOOGLE_CLIENT_ID || '',
   googleClientSecret: import.meta.env.VITE_GOOGLE_CLIENT_SECRET || '',
 };
+/** Home qBittorrent of a build made for one household. Unlike a key it gives way even to an address that was cleared on purpose. */
+const builtInQbit = (): string => String(import.meta.env.VITE_QBIT_URL || '').trim();
 
 /** Returns a clean value for the key, or undefined when the input has a wrong shape. */
 export function cleanValue(key: string, v: unknown): unknown {
@@ -44,7 +49,7 @@ export function cleanValue(key: string, v: unknown): unknown {
 }
 /** Addresses like localhost mean a different machine on every device, so they stay local. */
 export function isLocalValue(key: string, v: unknown): boolean {
-  if (key === 'torrserverUrl' || key === 'qbitUrl') return isLoopback(str(v));
+  if (key === 'qbitUrl') return isLoopback(str(v));
   if (key === 'indexers') return arr(v).some((x) => isObj(x) && isLoopback(str(x.url)));
   return false;
 }
@@ -56,7 +61,10 @@ export interface SettingsBox {
   importJson(s: string): void;
   /** user values with timestamps, for sync */
   stamped(): Record<string, Stamped>;
-  applyStamped(r: Record<string, Stamped>): boolean;
+  applyStamped(r: Record<string, Stamped>, servers?: SrvMap): boolean;
+  servers: Servers;
+  /** tells listeners that the server list or the active server has changed */
+  serversChanged(local: boolean): void;
 }
 
 export function createSettings(store: Store, changed: (local: boolean) => void): SettingsBox {
@@ -70,17 +78,21 @@ export function createSettings(store: Store, changed: (local: boolean) => void):
       if (v !== undefined) data[k] = { v, t: typeof e.t === 'number' ? e.t : 0 };
     });
   }
+  const servers = createServers(store, isObj(raw) ? raw : {});
   const save = () => store.write('hb.settings', () => data);
 
   const get = (): Settings => {
     const s = defaults() as unknown as Record<string, unknown>;
     KEYS.forEach((k) => { if (data[k]) s[k] = data[k].v; });
     (Object.keys(BUILD) as Key[]).forEach((k) => { if (!s[k]) s[k] = BUILD[k]; });
+    if (!data.qbitUrl) s.qbitUrl = builtInQbit();
+    Object.assign(s, servers.mirror(), { torrservers: servers.items(), torrserverId: servers.activeId() });
     return JSON.parse(JSON.stringify(s)) as Settings; // a copy: callers may mutate it
   };
-  const set = (p: Partial<Settings>) => {
+  /** Returns whether listeners have been told about a change. */
+  const setPlain = (p: Partial<Settings>, other = false): boolean => {
     const cur = get();
-    let any = false;
+    let any = other;
     (Object.keys(p) as Key[]).forEach((k) => {
       const v = cleanValue(k, p[k]);
       if (v === undefined || stable(v) === stable(cur[k])) return;
@@ -88,13 +100,17 @@ export function createSettings(store: Store, changed: (local: boolean) => void):
       any = true;
     });
     if (any) { save(); changed(true); }
+    return any;
   };
+  const set = (p: Partial<Settings>) => { setPlain(p, servers.set(p)); };
 
   return {
-    get, set,
+    get, set, servers,
+    serversChanged: (local) => changed(local),
     exportJson() {
       const s = get() as unknown as Record<string, unknown>;
       DEVICE_KEYS.forEach((k) => delete s[k]);
+      if (!data.qbitUrl && builtInQbit()) delete s.qbitUrl; // it must not replace an address chosen on another device
       return JSON.stringify({
         app: 'homebox', kind: 'settings', v: 1, containsSecrets: true,
         warning: 'Внимание: файл содержит пароли и ключи доступа. Не публикуйте его и не пересылайте посторонним.',
@@ -108,7 +124,9 @@ export function createSettings(store: Store, changed: (local: boolean) => void):
       const p: Record<string, unknown> = {};
       const src = o.settings;
       Object.keys(src).forEach((k) => { if (DEVICE_KEYS.indexOf(k as Key) < 0) p[k] = src[k]; });
-      set(p as Partial<Settings>);
+      const list = servers.importFrom(src);
+      SERVER_KEYS.forEach((k) => delete p[k]);
+      if (!setPlain(p as Partial<Settings>) && list) changed(true);
     },
     stamped() {
       const out: Record<string, Stamped> = {};
@@ -117,8 +135,8 @@ export function createSettings(store: Store, changed: (local: boolean) => void):
       });
       return out;
     },
-    applyStamped(r) {
-      let any = false;
+    applyStamped(r, list) {
+      let any = list ? servers.apply(list) : false;
       Object.keys(r).forEach((k) => {
         if (DEVICE_KEYS.indexOf(k as Key) >= 0) return;
         const v = cleanValue(k, r[k].v);

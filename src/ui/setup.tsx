@@ -5,6 +5,7 @@ import type { DeviceCode, Found, Settings } from '../core/types';
 import { Bar, Btn, Field } from './components';
 import { Icon } from './icons';
 import { focusEl, isKb } from './nav';
+import { addServer, normUrl } from './servers';
 import { core, toast, ui, useCore, useSettings } from './store';
 import { ago, clock, errText, isAbort } from './util';
 
@@ -21,13 +22,13 @@ export function Qr({ text }: { text: string }) {
 const KIND: Record<Found['kind'], string> = { torrserver: 'TorrServer', jackett: 'Jackett', prowlarr: 'Prowlarr', qbittorrent: 'qBittorrent', homebox: 'Хоум Бокс' };
 const norm = (u: string) => u.replace(/\/+$/, '').toLowerCase();
 export function applied(f: Found, s: Settings): boolean {
-  if (f.kind === 'torrserver') return norm(s.torrserverUrl) === norm(f.url);
+  if (f.kind === 'torrserver') return core.torrserver.servers().items.some((x) => normUrl(x.url) === normUrl(f.url));
   if (f.kind === 'qbittorrent') return norm(s.qbitUrl) === norm(f.url);
   return s.indexers.some((i) => norm(i.url) === norm(f.url));
 }
 export function apply(f: Found) {
   const s = core.settings.get();
-  if (f.kind === 'torrserver') core.settings.set({ torrserverUrl: f.url });
+  if (f.kind === 'torrserver') { const more = core.torrserver.servers().items.length > 0; addServer(f.url); toast(more ? 'Сервер добавлен в список' : 'TorrServer подключён'); return; }
   else if (f.kind === 'qbittorrent') core.settings.set({ qbitUrl: f.url });
   else if (f.kind === 'jackett' || f.kind === 'prowlarr') core.settings.set({ indexers: s.indexers.concat({ id: f.kind + '-' + Date.now().toString(36), kind: f.kind, name: KIND[f.kind], url: f.url, apiKey: '', enabled: true }) });
   toast(f.kind === 'jackett' || f.kind === 'prowlarr' ? `${KIND[f.kind]} добавлен. Осталось вписать API-ключ` : `${KIND[f.kind]} подключён`, 'ok');
@@ -48,7 +49,7 @@ export function Discover({ only, auto, onReceive }: { only?: Found['kind'][]; au
   const box = useRef<HTMLDivElement>(null), hinted = useRef(false);
   useEffect(() => {
     const a = document.activeElement as HTMLElement | null, b = box.current!.querySelector<HTMLElement>('.found .btn');
-    if (b && !hinted.current && isKb() && a && (a.dataset.k === 'next' || a.dataset.k === 'scan')) { hinted.current = true; focusEl(b); }
+    if (b && !hinted.current && !core.settings.get().torrserverUrl && isKb() && a && (a.dataset.k === 'next' || a.dataset.k === 'scan')) { hinted.current = true; focusEl(b); }
   }, [st.found.length]);
   const list = st.found.filter((f) => !only || only.indexOf(f.kind) >= 0);
   return (
@@ -56,8 +57,8 @@ export function Discover({ only, auto, onReceive }: { only?: Found['kind'][]; au
       {st.run ? <div class="disc-r"><div role="status"><b>Ищем в домашней сети</b><Bar v={st.total ? st.done / st.total : 0.04} /></div><Btn small k="scan" onClick={() => { if (ac.current) ac.current.abort(); setSt((o) => ({ ...o, run: false, end: true })); }}>Остановить</Btn></div>
         : <Btn kind={list.length ? 'soft' : 'primary'} icon="wifi" k="scan" onClick={start}>{st.end ? 'Искать ещё раз' : 'Найти в сети'}</Btn>}
       {list.map((f) => { const on = f.kind !== 'homebox' && applied(f, set); return (
-        <div class="found" key={f.kind + f.url}><div><b>{f.label || KIND[f.kind]}</b><small>{f.url.replace(/^https?:\/\//, '')}</small></div>
-          {on ? <span class="res ok"><Icon n="check" />Подключён</span> : f.kind === 'homebox' ? onReceive && <Btn small kind="primary" k={'a' + f.url} onClick={() => onReceive(f.url)}>Взять настройки</Btn> : <Btn small kind="primary" k={'a' + f.url} onClick={() => apply(f)}>Подключить</Btn>}</div>); })}
+        <div class="found" data-line key={f.kind + f.url}><div><b>{f.label || KIND[f.kind]}</b><small>{f.url.replace(/^https?:\/\//, '')}</small></div>
+          {on ? <span class="res ok"><Icon n="check" />{f.kind === 'torrserver' ? 'В списке' : 'Подключён'}</span> : f.kind === 'homebox' ? onReceive && <Btn small kind="primary" k={'a' + f.url} onClick={() => onReceive(f.url)}>Взять настройки</Btn> : <Btn small kind="primary" k={'a' + f.url} onClick={() => apply(f)}>{f.kind === 'torrserver' && core.torrserver.servers().items.length ? 'Добавить' : 'Подключить'}</Btn>}</div>); })}
       {st.err && <p class="res bad"><Icon n="warn" />{st.err}</p>}
       {st.end && !st.err && !list.length && <p class="muted">Ничего не нашлось. Проверьте, что служба запущена и устройства в одной сети, или введите адрес вручную.</p>}
     </div>

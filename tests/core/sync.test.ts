@@ -62,6 +62,27 @@ it('two devices share lists, positions, deletions and settings', async () => {
   expect(Object.keys(g.st.files)).toHaveLength(1);
 });
 
+it('TorrServer list: merged per entry, deletions travel, the choice and localhost do not', async () => {
+  const g = await google();
+  const a = device(g.m); const home = a.torrserver.saveServer({ name: 'Дом', url: '192.168.1.5', pass: 'p', user: 'u' });
+  a.torrserver.saveServer({ name: 'Мой Mac', url: 'localhost' });
+  await connect(a);
+  g.st.polls = 0;
+  const b = device(g.m); const dacha = b.torrserver.saveServer({ name: 'Дача', url: '10.0.0.5' });
+  await connect(b); await a.sync.now();
+  const names = (c: Core) => c.torrserver.servers().items.map((x) => x.name);
+  expect(names(a)).toEqual(['Дача', 'Дом', 'Мой Mac']);
+  expect(names(b)).toEqual(['Дача', 'Дом']);
+  expect([a.torrserver.servers().activeId, b.torrserver.servers().activeId]).toEqual([home.id, dacha.id]);
+  a.torrserver.saveServer({ ...home, name: 'Квартира' }); b.torrserver.removeServer(dacha.id);
+  await b.sync.now(); await a.sync.now(); await b.sync.now();
+  expect(names(a)).toEqual(['Квартира', 'Мой Mac']); expect(names(b)).toEqual(['Квартира']);
+  expect(JSON.stringify(g.only())).not.toMatch(/localhost|Мой Mac|torrserverId/);
+  // a file written by the first version, with a single address
+  const old = { app: 'homebox', v: 1, settings: { torrserverUrl: { v: '192.168.1.9', t: 5 } } };
+  expect(Object.values(cleanDoc(old).servers)[0]).toMatchObject({ t: 5, s: { url: '192.168.1.9' } });
+});
+
 it('concurrent writers lose nothing, a duplicate file is folded into one', async () => {
   const g = await google();
   const devs = [1, 2, 3].map((n) => { const c = device(g.m); c.library.toggle('favorite', card(n)); return c; });
@@ -121,6 +142,7 @@ describe('merge', () => {
         d.lists.favorite['movie:tmdb:' + k] = rnd(2) ? { t, d: 1 } : { t, card: { ...card(k), title: 'v' + rnd(3) } };
         d.history['k' + k] = rnd(3) ? { t, e: { card: card(k), position: rnd(9), duration: 9, updatedAt: t } } : { t, d: 1 };
         d.settings.tmdbKey = { v: 'k' + rnd(3), t };
+        d.servers['ts-' + k] = rnd(3) ? { t, s: { id: 'ts-' + k, name: 'n' + rnd(3), url: 'h' + k } } : { t, d: 1 };
       }
       d.clearedAt = 1e12 + rnd(2);
       return d;

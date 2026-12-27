@@ -28,7 +28,13 @@ export function tizenPlatform(): Platform {
       });
     },
     players: () => Promise.resolve([{ id: 'internal', name: 'Плеер телевизора' }]),
-    play: (items, index, o) => runPlayer(avplayEngine, items, index, { tv: true, plane: true, onProgress: o.onProgress }),
+    play(items, index, o) {
+      // digits are taken only while a film is open, so typing elsewhere stays with the TV keyboard
+      const digits = (fn: string) => { for (let i = 0; i < 10; i++) try { W.tizen.tvinputdevice[fn](String(i)); } catch { /* no digits on this remote */ } };
+      digits('registerKey');
+      const done = () => digits('unregisterKey');
+      const p = runPlayer(avplayEngine, items, index, { tv: true, plane: true, onProgress: o.onProgress }); p.then(done, done); return p;
+    },
     openExternal(url) {
       if (!isHttp(url)) return;
       const T = W.tizen, yt = youtubeId(url), VIEW = 'http://tizen.org/appcontrol/operation/view';

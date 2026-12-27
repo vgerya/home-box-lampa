@@ -6,6 +6,7 @@ import { Icon, Lamp } from '../icons';
 import { setLight } from '../light';
 import { router } from '../router';
 import { core, dialog, toast, ui, useActive, useQuery, useSettings } from '../store';
+import { ServersPanel } from '../servers';
 import { Discover, Google, PairHost, PairReceive, Qr } from '../setup';
 import { Q_LABEL, cx, errText } from '../util';
 
@@ -41,10 +42,8 @@ function Connect() {
   const s = useSettings();
   return <>
     <Block title="Автопоиск" text="Найдём TorrServer, qBittorrent, Jackett и Prowlarr в вашей сети."><Discover /></Block>
-    <Block title="TorrServer" text="Показывает торрент сразу, не дожидаясь полной загрузки.">
-      <Field label="Адрес" mode="url" k="turl" placeholder="http://192.168.1.10:8090" value={s.torrserverUrl} onCommit={(v) => save({ torrserverUrl: v })} />
-      <div class="two"><Field label="Логин, если задан" k="tu" value={s.torrserverUser} onCommit={(v) => save({ torrserverUser: v })} /><Field label="Пароль" k="tp" secret value={s.torrserverPass} onCommit={(v) => save({ torrserverPass: v })} /></div>
-      <TestBtn k="tt" run={() => core.torrserver.test()} />
+    <Block title="TorrServer" text="Показывает торрент сразу, не дожидаясь полной загрузки. Можно добавить несколько и переключаться между ними.">
+      <ServersPanel />
     </Block>
     <Block title="qBittorrent" text="Скачивает торренты на диск. Нужен включённый веб-интерфейс.">
       <Field label="Адрес веб-интерфейса" mode="url" k="qurl" placeholder="http://192.168.1.10:8080" value={s.qbitUrl} onCommit={(v) => save({ qbitUrl: v })} />
@@ -69,11 +68,11 @@ function Sources() {
     </Block>
     {ix.map((x) => (
       <section class="block ix" key={x.id}>
-        <div class="ix-h"><h2>{x.name || KINDS[x.kind]}</h2><Toggle on={x.enabled} label={x.name} k={'on' + x.id} onChange={(v) => upd(x.id, { enabled: v })} /></div>
+        <div class="ix-h" data-line><h2>{x.name || KINDS[x.kind]}</h2><Toggle on={x.enabled} label={x.name} k={'on' + x.id} onChange={(v) => upd(x.id, { enabled: v })} /></div>
         {(x.kind === 'jackett' || x.kind === 'prowlarr') && <><Field label="Адрес" mode="url" k={'u' + x.id} placeholder={x.kind === 'jackett' ? 'http://192.168.1.10:9117' : 'http://192.168.1.10:9696'} value={x.url} onCommit={(v) => upd(x.id, { url: v })} />
           <Field label="API-ключ" secret k={'key' + x.id} value={x.apiKey} onCommit={(v) => upd(x.id, { apiKey: v })} hint={x.apiKey ? undefined : x.kind === 'jackett' ? 'Скопируйте с главной страницы Jackett, справа вверху.' : 'В Prowlarr: Settings, General, API Key.'} /></>}
         {x.kind === 'torrserver' && <p class="muted">Использует поиск вашего TorrServer. Его нужно включить в настройках TorrServer.</p>}
-        <div class="acts"><TestBtn k={'t' + x.id} run={() => core.torrents.test(x)} />{x.kind !== 'archive' && <Btn small icon="trash" k={'d' + x.id} onClick={() => confirm('Удалить источник?', x.name || KINDS[x.kind], [{ label: 'Удалить', kind: 'danger', run: () => save({ indexers: core.settings.get().indexers.filter((y) => y.id !== x.id) }) }])}>Удалить</Btn>}</div>
+        <div class="acts"><TestBtn k={'t' + x.id} run={() => core.torrents.test(core.settings.get().indexers.filter((y) => y.id === x.id)[0] || x)} />{x.kind !== 'archive' && <Btn small icon="trash" k={'d' + x.id} onClick={() => confirm('Удалить источник?', x.name || KINDS[x.kind], [{ label: 'Удалить', kind: 'danger', run: () => save({ indexers: core.settings.get().indexers.filter((y) => y.id !== x.id) }) }])}>Удалить</Btn>}</div>
       </section>))}
     <Block title="Добавить источник"><div class="acts"><Btn icon="plus" k="aj" onClick={() => add('jackett')}>Jackett</Btn><Btn icon="plus" k="ap" onClick={() => add('prowlarr')}>Prowlarr</Btn>{!ix.some((x) => x.kind === 'torrserver') && <Btn icon="plus" k="at" onClick={() => add('torrserver')}>Поиск TorrServer</Btn>}{!ix.some((x) => x.kind === 'archive') && <Btn icon="plus" k="aa" onClick={() => add('archive')}>Internet Archive</Btn>}</div></Block>
   </>;
@@ -107,7 +106,7 @@ function Playlists() {
   const s = useSettings(), [url, setUrl] = useState(''), [name, setName] = useState('');
   const add = () => { const u = url.trim(); if (!/^https?:\/\//i.test(u)) { toast('Ссылка должна начинаться с http:// или https://', 'bad'); return; } save({ playlists: core.settings.get().playlists.concat({ id: 'm' + Date.now().toString(36), name: name.trim() || u.replace(/^https?:\/\//, '').split('/')[0], url: u }) }); setUrl(''); setName(''); toast('Плейлист добавлен'); };
   return <>
-    {s.playlists.map((p) => <section class="block ix" key={p.id}><div class="ix-h"><h2>{p.name}</h2><Btn small icon="trash" k={'d' + p.id} onClick={() => confirm('Удалить плейлист?', p.name, [{ label: 'Удалить', kind: 'danger', run: () => save({ playlists: core.settings.get().playlists.filter((x) => x.id !== p.id) }) }])}>Удалить</Btn></div><p class="muted url-t">{p.url}</p></section>)}
+    {s.playlists.map((p) => <section class="block ix" key={p.id}><div class="ix-h" data-line><h2>{p.name}</h2><Btn small icon="trash" k={'d' + p.id} onClick={() => confirm('Удалить плейлист?', p.name, [{ label: 'Удалить', kind: 'danger', run: () => save({ playlists: core.settings.get().playlists.filter((x) => x.id !== p.id) }) }])}>Удалить</Btn></div><p class="muted url-t">{p.url}</p></section>)}
     <Block title="Добавить плейлист" text="Ссылка на M3U от провайдера или с вашего сервера. Приложение не содержит собственных каналов."><Field label="Ссылка" mode="url" k="plu" value={url} onInput={setUrl} onCommit={setUrl} placeholder="https://" /><Field label="Название" k="pln" value={name} onInput={setName} onCommit={setName} /><div class="acts"><Btn kind="primary" icon="plus" k="pla" onClick={add}>Добавить</Btn></div></Block>
   </>;
 }

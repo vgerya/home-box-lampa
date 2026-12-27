@@ -3,11 +3,12 @@
 //  data-mem        entering the group restores its last focused element
 //  data-af         preferred initial focus in a screen/modal
 //  data-left/right selector of the group that key leads to when nothing is directly beside
+//  data-line       a row whose controls sit at one side: Up/Down measure the whole row, so it is never skipped
 //  data-snap       (inside a y-scroller) section top is aligned to the scroller top
 //  data-k          stable key, lets focus survive a re-render that replaces the node
 type Dir = 'left' | 'right' | 'up' | 'down';
 const F = '[data-f]:not([disabled])';
-const last = new WeakMap<Element, { el: HTMLElement; key: string; rect: ClientRect }>();
+const last = new WeakMap<Element, { el: HTMLElement; key: string; rect: ClientRect; grp: HTMLElement | null }>();
 const modals: { el: HTMLElement; back: () => void; from: Element | null }[] = [];
 let kb = false, always = false, suspended = false, lastBack = 0;
 let onBackFn: () => boolean = () => false;
@@ -42,8 +43,14 @@ export function focusEl(el: HTMLElement, scroll = true, jump = false) {
   for (let p = el.parentElement; p; p = p.parentElement) if (p.dataset.scroll) saved.push([p, p.scrollLeft, p.scrollTop]);
   el.focus({ preventScroll: true });
   saved.forEach(([p, x, y]) => { if (p.scrollLeft !== x) p.scrollLeft = x; if (p.scrollTop !== y) p.scrollTop = y; });
-  if (scroll) reveal(el, jump);
+  if (!scroll) return;
+  reveal(el, jump);
+  // rows that are added or removed on the way can stop a smooth scroll: make sure that the focused element did arrive
+  clearTimeout(arrive);
+  arrive = window.setTimeout(() => { if (document.activeElement === el && (always || kb) && !inView(el)) reveal(el, true); }, 420);
 }
+let arrive = 0;
+const inView = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return r.bottom > 8 && r.top < innerHeight - 8 && r.right > 8 && r.left < innerWidth - 8; };
 
 function scrollTo(p: HTMLElement, axis: 'x' | 'y', to: number, jump: boolean) {
   const cur = axis === 'x' ? p.scrollLeft : p.scrollTop;
@@ -90,7 +97,8 @@ function pick(from: ClientRect, dir: Dir, list: HTMLElement[], skip: Element | n
     else if (dir === 'right') gap = r.left - from.right; else gap = from.left - r.right;
     if (gap < -slack) continue;
     const a1 = v ? from.left : from.top, a2 = v ? from.right : from.bottom, b1 = v ? r.left : r.top, b2 = v ? r.right : r.bottom;
-    const off = Math.max(0, b1 - a2, a1 - b2);
+    let off = Math.max(0, b1 - a2, a1 - b2);
+    if (v && off) { const ln = el.closest('[data-line]'); if (ln) { const q = ln.getBoundingClientRect(); off = Math.max(0, q.left - a2, a1 - q.right); } }
     if (!v && off > from.height * 0.25) continue; // sideways never jumps to a distant line
     const mid = Math.min(Math.abs((a1 + a2) / 2 - (b1 + b2) / 2), Math.abs(a1 - b1)); // left-aligned layouts read by their left edge
     const s = Math.max(0, gap) + off * (v ? 0.6 : 2) + mid * 0.05;
@@ -158,12 +166,15 @@ export function ensureFocus(force = false): boolean {
     if (sc.contains(m.el) && visible(m.el) && m.el.matches(F)) t = m.el;
     if (!t && m.key) t = byKey(sc, m.key);
   }
+  const near = (list: HTMLElement[]) => {
+    let bd = 1e9, b: HTMLElement | null = null;
+    list.forEach((e) => { const r = e.getBoundingClientRect(), d = Math.abs(r.top - m!.rect.top) * 2 + Math.abs(r.left - m!.rect.left); if (r.width && d < bd) { bd = d; b = e; } });
+    return b;
+  };
+  if (!t && m && m.grp && sc.contains(m.grp)) t = near(all(m.grp)); // the control vanished, its group did not
   if (!t) t = all(sc).filter((e) => e.dataset.af != null && visible(e))[0] || null;
-  if (!t && m) {
-    let bd = 1e9;
-    all(sc).forEach((e) => { const r = e.getBoundingClientRect(); const d = Math.abs(r.top - m.rect.top) * 2 + Math.abs(r.left - m.rect.left); if (r.width && d < bd) { bd = d; t = e; } });
-  }
-  if (!t) t = all(sc).filter((e) => visible(e) && (force || e.dataset.k !== 'back'))[0] || null; // a lone Back button waits for the content
+  if (!t && m) t = near(all(sc));
+  if (!t) t = all(sc).filter((e) => visible(e) && (force || (e.dataset.k !== 'back' && e.dataset.k !== 'srv')))[0] || null; // a lone Back button or server switcher waits for the content
   if (!t && force && !modals.length) { const b = document.querySelector('[data-bar]'); t = b && (b.querySelector<HTMLElement>('[data-current]') || all(b)[0]); }
   if (!t) return false;
   focusEl(t, kb || always, true);
@@ -229,7 +240,7 @@ export function initNav(o: { tv: boolean; onBack: () => boolean; exit: () => voi
   };
   window.addEventListener('mousedown', ptr, true); window.addEventListener('mousemove', ptr, true); window.addEventListener('touchstart', ptr, { capture: true, passive: true } as any);
   document.addEventListener('focusin', (e) => {
-    const el = e.target as HTMLElement, rect = el.getBoundingClientRect(), v = { el, key: el.dataset.k || '', rect };
+    const el = e.target as HTMLElement, rect = el.getBoundingClientRect(), v = { el, key: el.dataset.k || '', rect, grp: el.closest<HTMLElement>('[data-group]') };
     for (let p = el.parentElement; p; p = p.parentElement) if (p.dataset.group != null || p.dataset.screen || p.dataset.modal != null) last.set(p, v);
   });
   let raf = 0;

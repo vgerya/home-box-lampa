@@ -1,4 +1,4 @@
-import type { HttpResponse, Platform, PlayResult } from '../core/types';
+import type { HttpResponse, Platform, PlayItem, PlayResult } from '../core/types';
 import { abortError, netError } from './util';
 
 interface Port { postMessage(s: string): void; onmessage: ((e: { data: string }) => void) | null }
@@ -6,12 +6,17 @@ interface Port { postMessage(s: string): void; onmessage: ((e: { data: string })
 export function androidPlatform(): Platform {
   const port = (window as any).HBAndroid as Port;
   let seq = 0; const wait: Record<number, { ok(v: any): void; no(e: Error): void }> = {};
-  let back: (() => boolean) | null = null, progress: ((r: PlayResult) => void) | null = null, playing = false;
+  let opened: PlayItem[] = [], back: (() => boolean) | null = null, progress: ((r: PlayResult) => void) | null = null, playing = false;
   const call = <T>(method: string, args: unknown = {}): Promise<T> => new Promise((ok, no) => { const id = ++seq; wait[id] = { ok, no }; port.postMessage(JSON.stringify({ id, method, args })); });
   port.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.event === 'back') { if (!back || !back()) call('exit'); return; }
     if (m.event === 'progress') { if (progress) progress(m.data); return; }
+    if (m.event === 'chapters') { // the player already runs and asks for the chapters of this item
+      const i = m.data.index as number, items = opened, f = items[i] && items[i].chapters;
+      if (f) f().then((l) => (items === opened ? call('chapters', { index: i, list: l.map((c) => ({ title: c.title || '', start: c.start })) }) : null)).catch(() => { /* equal parts stay */ });
+      return;
+    }
     const w = wait[m.id]; if (!w) return; delete wait[m.id];
     if (m.error != null) w.no(new Error(m.error)); else w.ok(m.result);
   };
@@ -35,9 +40,9 @@ export function androidPlatform(): Platform {
     play(items, index, o) {
       if (playing) return Promise.reject(new Error('Плеер уже открыт'));
       if (/^file:/i.test(items[index].url)) return Promise.reject(new Error('Android не даёт приложениям читать чужие загрузки. Смотрите эту раздачу через TorrServer.'));
-      playing = true; progress = o.onProgress;
-      const list = items.map((i) => ({ url: i.url, title: i.title, subtitle: i.subtitle || '', startAt: i.startAt || 0, live: !!i.live }));
-      const end = () => { playing = false; progress = null; };
+      playing = true; progress = o.onProgress; opened = items;
+      const list = items.map((i) => ({ url: i.url, title: i.title, subtitle: i.subtitle || '', startAt: i.startAt || 0, live: !!i.live, chapters: !!i.chapters }));
+      const end = () => { playing = false; progress = null; opened = []; };
       return call<PlayResult>('play', { items: list, index, player: o.player || 'internal' }).then((r) => { end(); return r; }, (e) => { end(); throw e; });
     },
     openExternal: (url) => { call('open', { url }).catch(() => {}); },

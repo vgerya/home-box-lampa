@@ -214,7 +214,8 @@ func (p *players) play(q playRequest) (any, error) {
 func secs(f float64) string { return strconv.FormatFloat(f, 'f', 1, 64) }
 
 func mpvArgs(q playRequest, sock string) []string {
-	a := []string{"--force-window=immediate", "--input-ipc-server=" + sock, "--playlist-start=" + strconv.Itoa(q.Index), "--cache=yes", "--demuxer-max-bytes=300MiB", "--alang=ru,rus", "--no-resume-playback"}
+	a := []string{"--force-window=immediate", "--input-ipc-server=" + sock, "--playlist-start=" + strconv.Itoa(q.Index), "--cache=yes", "--demuxer-max-bytes=300MiB", "--alang=ru,rus", "--no-resume-playback",
+		"--osd-on-seek=msg-bar", "--osd-status-msg=${time-pos} / ${duration} · осталось ${playtime-remaining}"} // chapters come from the file itself
 	for _, i := range q.Items { // --{ … --} keeps the options with one file
 		a = append(a, "--{", "--force-media-title="+i.Title)
 		if i.StartAt > 0 {

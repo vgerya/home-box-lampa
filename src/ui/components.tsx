@@ -3,7 +3,7 @@ import { createPortal, memo } from 'preact/compat';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Card, HistoryEntry, TestResult } from '../core/types';
 import { Icon, Lamp } from './icons';
-import { pushModal } from './nav';
+import { focusEl, isKb, pushModal } from './nav';
 import { router } from './router';
 import { dialog, ui, useActive } from './store';
 import { cx, mins, pct, refKey, score } from './util';
@@ -116,6 +116,8 @@ export function Strip<T>({ id, title, items, render, keyOf, onAll, kind = 'k-pos
 export const PosterStrip = ({ id, title, items, onAll, onLight, note }: { id: string; title: string; items: Card[]; onAll?: () => void; onLight?: (c: Card) => void; note?: string }) =>
   <Strip id={id} title={title} items={items} note={note} onAll={onAll} keyOf={refKey} render={(c) => <PosterCard card={c} onLight={onLight} />} />;
 
+/** Chromium 63 knows the gaps of a grid only by their old names; there `columnGap` is "normal" and `rowGap` is missing. */
+const gaps = (el: Element) => { const s = getComputedStyle(el) as CSSStyleDeclaration & { gridColumnGap?: string; gridRowGap?: string }; return [parseFloat(s.gridColumnGap || s.columnGap || '') || 16, parseFloat(s.gridRowGap || s.rowGap || '') || 0]; };
 /** Vertical windowed grid. All cells must share one height. */
 export function VGrid<T>({ items, render, keyOf, min, cls, onEnd, busy }: { items: T[]; render: (t: T, i: number) => ComponentChildren; keyOf: (t: T) => string; min: number; cls?: string; onEnd?: () => void; busy?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -123,9 +125,9 @@ export function VGrid<T>({ items, render, keyOf, min, cls, onEnd, busy }: { item
   const upd = useCallback(() => {
     const el = ref.current;
     if (!el || !el.clientWidth) return;
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), gap = parseFloat(getComputedStyle(el).columnGap) || 16;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), [gap, rowGap] = gaps(el);
     const cols = Math.max(1, Math.floor((el.clientWidth + gap) / (min * rem + gap)));
-    const c = el.querySelector<HTMLElement>('.cell'), rowH = c ? c.offsetHeight + parseFloat(getComputedStyle(el).rowGap || '0') : 0;
+    const c = el.querySelector<HTMLElement>('.cell'), rowH = c ? c.getBoundingClientRect().height + rowGap : 0;
     const sc = el.closest<HTMLElement>('[data-scroll="y"]')!;
     const top = sc.getBoundingClientRect().top - el.getBoundingClientRect().top;
     const h = rowH || 300, a = Math.max(0, Math.floor(top / h) - 1), b = Math.ceil((top + sc.clientHeight) / h) + 2;
@@ -141,7 +143,7 @@ export function VGrid<T>({ items, render, keyOf, min, cls, onEnd, busy }: { item
   const cols = g.cols || 1, rows = Math.ceil(items.length / cols), a = Math.min(g.a, Math.max(0, rows - 1)), b = Math.min(rows, g.b);
   useEffect(() => { if (onEnd && !busy && g.cols && b >= rows - 1) onEnd(); }, [b, rows, busy, g.cols]);
   return (
-    <div ref={ref} class={cx('vgrid', cls)} data-group data-mem style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, paddingTop: a * g.rowH + 'px', paddingBottom: Math.max(0, rows - b) * g.rowH + 'px' }}>
+    <div ref={ref} class={cx('vgrid', cls)} data-group data-mem style={{ gridTemplateColumns: g.cols ? `repeat(${cols}, minmax(0, 1fr))` : `repeat(auto-fill, minmax(${min}rem, 1fr))` /* not measured yet: one giant column would scroll the page when focused */, paddingTop: a * g.rowH + 'px', paddingBottom: Math.max(0, rows - b) * g.rowH + 'px' }}>
       {items.slice(a * cols, b * cols).map((t, i) => <div class="cell" key={keyOf(t)}>{render(t, a * cols + i)}</div>)}
     </div>
   );
@@ -154,8 +156,14 @@ export function Loading({ text = 'Загружаем' }: { text?: string }) { re
 export function Empty({ title, text, children, icon }: { title: string; text?: ComponentChildren; children?: ComponentChildren; icon?: string }) {
   return <div class="state">{icon ? <span class="state-i"><Icon n={icon} /></span> : <Lamp lit={0} />}<h2>{title}</h2>{text && <p>{text}</p>}{children && <div class="acts">{children}</div>}</div>;
 }
-export function Fail({ title, error, onRetry, children }: { title: string; error: string; onRetry?: () => void; children?: ComponentChildren }) {
-  return <div class="state" role="alert"><Lamp lit={0} /><h2>{title}</h2><p>{error}</p><div class="acts">{onRetry && <Btn icon="refresh" kind="primary" af onClick={onRetry}>Повторить</Btn>}{children}</div></div>;
+/** "Continue through another server". It may appear a moment after the error, so it takes focus over from its neighbours. */
+export function ViaBtn({ label, run }: { label: string; run: () => void }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => { const s = ref.current!, a = document.activeElement; if (isKb() && a && a !== document.body && s.parentElement!.contains(a)) focusEl(s.querySelector('button')!); }, []);
+  return <span ref={ref}><Btn kind="primary" icon="play" k="via" af onClick={run}>{label}</Btn></span>;
+}
+export function Fail({ title, error, onRetry, via, children }: { via?: { label: string; run: () => void }; title: string; error: string; onRetry?: () => void; children?: ComponentChildren }) {
+  return <div class="state" role="alert"><Lamp lit={0} /><h2>{title}</h2><p>{error}</p><div class="acts">{via && <ViaBtn label={via.label} run={via.run} />}{onRetry && <Btn icon="refresh" kind={via ? 'soft' : 'primary'} af={!via} onClick={onRetry}>Повторить</Btn>}{children}</div></div>;
 }
 
 export function Modal({ children, onClose, cls, label }: { children: ComponentChildren; onClose: () => void; cls?: string; label: string }) {
@@ -201,14 +209,16 @@ export function Field({ label, value, onCommit, onInput, secret, hint, placehold
   const [v, set] = useState(value), [show, setShow] = useState(false);
   const inp = useRef<HTMLInputElement>(null), focused = useRef(false);
   useEffect(() => { if (!focused.current) set(value); }, [value]);
-  const commit = () => { focused.current = false; if (v !== value) onCommit(v.trim()); };
+  // read the input itself: a TV keyboard may send the last letter and "Done" in one burst, before the next render
+  const now = () => (inp.current ? inp.current.value : v);
+  const commit = () => { focused.current = false; if (now() !== value) onCommit(now().trim()); };
   const id = useMemo(() => 'f' + Math.random().toString(36).slice(2, 8), []);
   const input = (
     <input id={id} ref={inp} value={v} type={(secret && !show ? 'password' : 'text') as 'text'} inputMode={mode} placeholder={placeholder} autocomplete="off" autocapitalize="off" spellcheck={false} aria-label={label}
       {...(ui.tv ? { tabIndex: -1 } : { 'data-f': '', 'data-k': k || label, 'data-af': af ? '' : undefined })}
       onFocus={() => { focused.current = true; }} onBlur={commit}
       onInput={(e) => { const x = (e.target as HTMLInputElement).value; set(x); if (onInput) onInput(x); }}
-      onKeyDown={(e) => { if (e.keyCode === 13) { e.preventDefault(); e.stopPropagation(); const w = inp.current!.closest<HTMLElement>('[data-field]'); if (w) w.focus(); else inp.current!.blur(); if (v === value) onCommit(v.trim()); } }} />
+      onKeyDown={(e) => { if (e.keyCode === 13) { e.preventDefault(); e.stopPropagation(); const w = inp.current!.closest<HTMLElement>('[data-field]'); if (w) w.focus(); else inp.current!.blur(); if (now() === value) onCommit(now().trim()); } }} />
   );
   return (
     <div class={cx('field', bare && 'field-bare')}>

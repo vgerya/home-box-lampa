@@ -2,18 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { Download, TorrStatus } from '../../core/types';
 import { Bar, Btn, Empty, Fail, Head, Img, Loading, Screen, Tabs, confirm } from '../components';
 import { needTorrserver, playLocal } from '../play';
+import { focusEl } from '../nav';
 import { router } from '../router';
-import { core, toast, useActive, useSettings } from '../store';
+import { ServerSwitch, offerTakeover, switchTo, useServers, useTakeover } from '../servers';
+import { core, toast, ui, useActive, useSettings } from '../store';
 import { cx, errText, eta, size, speed } from '../util';
 
 /** Polls only while the screen is on top and the page is visible. */
 function usePoll<T>(fn: () => Promise<T>, ms: number, on: boolean) {
-  const [st, set] = useState<{ data?: T; err?: string }>({});
+  const [st, set] = useState<{ data?: T; err?: string; auth?: boolean }>({});
   const busy = useRef(false), live = useRef(true);
   const tick = useCallback(() => {
     if (busy.current) return;
     busy.current = true;
-    fn().then((data) => { if (live.current) set({ data }); }, (e) => { if (live.current) set((o) => ({ data: o.data, err: errText(e) })); }).then(() => { busy.current = false; });
+    fn().then((data) => { if (live.current) set({ data }); }, (e) => { if (live.current) set((o) => ({ data: o.data, err: errText(e), auth: !!e && (e as { code?: string }).code === 'auth' })); }).then(() => { busy.current = false; });
   }, []);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => {
@@ -26,13 +28,15 @@ function usePoll<T>(fn: () => Promise<T>, ms: number, on: boolean) {
   return { ...st, tick };
 }
 const goConnect = () => router.root('settings', 'connect');
+/** Straight to the login field: the address is known, only the login is missing. */
+const goLogin = () => { goConnect(); let n = 0; const t = window.setInterval(() => { const e = document.querySelector<HTMLElement>('[data-screen="active"] [data-k="qu"]'); if (e || ++n > 20) clearInterval(t); if (e) focusEl(e, true, true); }, 50); };
 const act = (p: Promise<unknown>, tick: () => void, ok?: string) => { p.then(() => { if (ok) toast(ok); tick(); }, (e) => toast(errText(e), 'bad')); };
 
 export function Downloads() {
   const [tab, setTab] = useState('q');
   return (
     <Screen cls="downloads"><Head title="Загрузки" />
-      <Tabs label="Где искать" value={tab} onPick={setTab} opts={[{ v: 'q', label: 'Скачанное в qBittorrent' }, { v: 't', label: 'Торренты в TorrServer' }]} />
+      <Tabs label="Где искать" value={tab} onPick={setTab} opts={[{ v: 'q', label: ui.layout === 'phone' ? 'Скачанное' : 'Скачанное в qBittorrent' }, { v: 't', label: ui.layout === 'phone' ? 'В TorrServer' : 'Торренты в TorrServer' }]} />
       {tab === 'q' ? <Qbit /> : <Torr />}<div class="home-end" />
     </Screen>
   );
@@ -40,13 +44,13 @@ export function Downloads() {
 const STATE: Record<Download['state'], string> = { downloading: 'Качается', paused: 'На паузе', queued: 'В очереди', checking: 'Проверяется', done: 'Скачано', error: 'Ошибка' };
 function Qbit() {
   const active = useActive(), set = useSettings();
-  const { data, err, tick } = usePoll(() => core.downloads.list(), 2500, active && !!set.qbitUrl);
+  const { data, err, auth, tick } = usePoll(() => core.downloads.list(), 2500, active && !!set.qbitUrl);
   if (!set.qbitUrl) return <Empty icon="download" title="qBittorrent не подключён" text="После подключения торренты можно скачивать с телефона или телевизора и смотреть отсюда."><Btn kind="primary" icon="wifi" af onClick={goConnect}>Подключить</Btn></Empty>;
-  if (!data) return err ? <Fail title="qBittorrent не отвечает" error={err} onRetry={tick}><Btn icon="gear" onClick={goConnect}>Подключения</Btn></Fail> : <Loading text="Спрашиваем qBittorrent" />;
+  if (!data) return err && auth ? <Empty icon="key" title="Нужен вход в qBittorrent" text={err}><Btn kind="primary" icon="key" k="login" af onClick={goLogin}>Ввести логин</Btn><Btn icon="refresh" onClick={tick}>Повторить</Btn></Empty> : err ? <Fail title="qBittorrent не отвечает" error={err} onRetry={tick}><Btn icon="gear" onClick={goConnect}>Подключения</Btn></Fail> : <Loading text="Спрашиваем qBittorrent" />;
   if (!data.length) return <Empty icon="download" title="Загрузок пока нет" text="Откройте фильм, выберите торрент и нажмите «Скачать»."><Btn kind="primary" af onClick={() => router.root('home')}>Выбрать фильм</Btn></Empty>;
   const watch = async (d: Download) => {
     if (d.state === 'done' && core.downloads.localFiles) { const l = await core.downloads.localFiles(d).catch(() => []); if (l.length) { playLocal(l, d); return; } }
-    if (needTorrserver()) return; core.downloads.play(d).then((hash) => router.push({ name: 'files', title: d.card ? d.card.title : d.name, hash, card: d.card }), (e) => toast(errText(e), 'bad'));
+    if (needTorrserver()) return; core.downloads.play(d).then((hash) => router.push({ name: 'files', title: d.card ? d.card.title : d.name, hash, card: d.card }), (e) => { void offerTakeover(e, () => { void watch(d); }); });
   };
   const del = (d: Download) => confirm('Удалить загрузку?', d.name, [
     { label: 'Убрать из списка, файлы оставить', run: () => act(core.downloads.remove(d.hash, false), tick, 'Убрано из списка, файлы на месте') },
@@ -68,10 +72,14 @@ function Qbit() {
       </div>); })}</div></>;
 }
 function Torr() {
+  const { activeId } = useServers();
+  return <><div class="srv-line"><ServerSwitch /></div><TorrList key={activeId || ''} /></>;
+}
+function TorrList() {
   const active = useActive(), set = useSettings();
-  const { data, err, tick } = usePoll<TorrStatus[]>(() => core.torrserver.list(), 5000, active && !!set.torrserverUrl);
+  const { data, err, tick } = usePoll<TorrStatus[]>(() => core.torrserver.list(), 5000, active && !!set.torrserverUrl), take = useTakeover(!!err);
   if (!set.torrserverUrl) return <Empty title="TorrServer не подключён" text="Здесь появятся торренты, которые вы уже открывали."><Btn kind="primary" icon="wifi" af onClick={goConnect}>Подключить</Btn></Empty>;
-  if (!data) return err ? <Fail title="TorrServer не отвечает" error={err} onRetry={tick}><Btn icon="gear" onClick={goConnect}>Подключения</Btn></Fail> : <Loading text="Спрашиваем TorrServer" />;
+  if (!data) return err ? <Fail title={take.alt ? take.title : 'TorrServer не отвечает'} error={err} onRetry={tick} via={take.alt && { label: `Открыть «${take.alt.name}»`, run: () => switchTo(take.alt!) }}><Btn icon="gear" onClick={goConnect}>Подключения</Btn></Fail> : <Loading text="Спрашиваем TorrServer" />;
   if (!data.length) return <Empty title="В TorrServer пусто" text="Торрент появится здесь после первого «Смотреть»."><Btn kind="primary" af onClick={() => router.root('home')}>Выбрать фильм</Btn></Empty>;
   return <>{err && <p class="srcerr static">Связь с TorrServer прервалась: {err}. Показаны последние данные.</p>}<div class="dlist" role="list">{data.map((t) => (
     <div class="dl" role="listitem" key={t.hash}><span class="dl-p"><Img src={t.poster} /></span>

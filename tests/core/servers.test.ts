@@ -165,3 +165,9 @@ it('addresses and hashes', () => {
   expect(endpoint('http://u:p%40@h:1', 1)).toEqual({ base: 'http://h:1', user: 'u', pass: 'p@' });
   expect(normHash('MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U')).toBe(Buffer.from('abcdefghijklmnopqrst').toString('hex'));
 });
+
+it('an HTML page is not a playlist, a plain list of links and a bare #EXTM3U with relative links are', () => {
+  expect(parseM3u('<!doctype html>\n<html>login</html>\nplease sign in', 'http://h/x.m3u')).toEqual([]);
+  expect(parseM3u('http://h/a.m3u8\nhttp://h/b.ts', 'http://h/x.m3u').length).toBe(2);
+  expect(parseM3u('#EXTM3U\nlive/a.m3u8', 'http://h/x.m3u')[0].url).toBe('http://h/live/a.m3u8');
+});

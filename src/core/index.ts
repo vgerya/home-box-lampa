@@ -25,17 +25,20 @@ export function createCore(platform: Platform): Core {
 
   // created below, but referenced by the callbacks of the parts it depends on
   let schedule: (ms: number) => void = () => undefined;
+  let pickServer: () => void = () => undefined;
 
-  const settings = createSettings(store, (local) => { emit('settings'); if (local) schedule(10000); });
+  const settings = createSettings(store, (local) => { emit('settings'); if (local) schedule(10000); pickServer(); });
   // while a film is playing the position changes all the time: once in half a minute is enough
   const library = createLibrary(store, (kind) => { emit('library'); schedule(kind === 'list' ? 10000 : 30000); });
   const catalog = createCatalog(http, settings.get, store, library);
-  const torrserver = createTorrserver(http, settings.get, library);
+  const torrserver = createTorrserver(http, settings, library);
+  pickServer = () => { torrserver.ready(); };
+  pickServer();
   const sync = createSync({
     http, settings: settings.get, store,
-    local: () => ({ ...emptyDoc(), ...library.doc(), settings: settings.stamped() }),
+    local: () => ({ ...emptyDoc(), ...library.doc(), settings: settings.stamped(), servers: settings.servers.stamped() }),
     apply(d) {
-      settings.applyStamped(d.settings);
+      settings.applyStamped(d.settings, d.servers);
       if (library.applyDoc(d)) emit('library');
     },
     enable: (on) => settings.set({ syncEnabled: on }),

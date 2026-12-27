@@ -1,6 +1,7 @@
 import type { Card, HistoryEntry, ListName } from './types';
 import type { Stamped } from './settings';
 import { cleanValue, DEVICE_KEYS, isLocalValue } from './settings';
+import { type SrvMap, cleanServers, legacyServer } from './servers';
 import { isObj, num, slimCard, stable, str } from './util';
 
 /** One list element or one viewing position. t = time of the last change, d = deleted (tombstone). */
@@ -12,13 +13,14 @@ export interface Doc {
   history: Record<string, HistItem>;
   clearedAt: number;
   settings: Record<string, Stamped>;
+  servers: SrvMap;
 }
 export const HISTORY_MAX = 500;
 const TOMBSTONE_TTL = 180 * 86400000;
 export const LISTS: ListName[] = ['favorite', 'later'];
 
 export function emptyDoc(): Doc {
-  return { app: 'homebox', v: 1, lists: { favorite: {}, later: {} }, history: {}, clearedAt: 0, settings: {} };
+  return { app: 'homebox', v: 1, lists: { favorite: {}, later: {} }, history: {}, clearedAt: 0, settings: {}, servers: {} };
 }
 
 /** Last write wins. Equal times are resolved by content, so the result does not depend on the order of merging. */
@@ -39,6 +41,7 @@ function mergeMap<T extends { t: number; d?: 1 }>(a: Record<string, T>, b: Recor
 export function normalize(doc: Doc, now = Date.now()): Doc {
   const old = now - TOMBSTONE_TTL;
   LISTS.forEach((n) => { const l = doc.lists[n]; Object.keys(l).forEach((k) => { if (l[k].d && l[k].t < old) delete l[k]; }); });
+  Object.keys(doc.servers).forEach((k) => { if (doc.servers[k].d && doc.servers[k].t < old) delete doc.servers[k]; });
   const h = doc.history;
   Object.keys(h).forEach((k) => { if (h[k].t <= doc.clearedAt || (h[k].d && h[k].t < old)) delete h[k]; });
   const live = Object.keys(h).filter((k) => !h[k].d);
@@ -55,6 +58,7 @@ export function mergeDocs(a: Doc, b: Doc, now = Date.now()): Doc {
     history: mergeMap(a.history, b.history),
     clearedAt: Math.max(a.clearedAt, b.clearedAt),
     settings: mergeMap(a.settings, b.settings),
+    servers: mergeMap(a.servers, b.servers),
   }, now);
 }
 
@@ -103,6 +107,8 @@ export function cleanDoc(v: unknown): Doc {
     });
   }
   out.clearedAt = num(v.clearedAt);
+  // files written before there was a list hold one address in settings
+  out.servers = cleanServers(isObj(v.servers) ? v.servers : isObj(v.settings) ? legacyServer(v.settings) : {}, true);
   if (isObj(v.settings)) {
     const src = v.settings;
     Object.keys(src).filter(safeKey).forEach((k) => {

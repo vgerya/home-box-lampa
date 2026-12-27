@@ -23,7 +23,12 @@ export function createPairing(platform: Platform, http: Http, settings: Settings
       const ip = (await platform.localIps().catch((): string[] => [])).filter(isPrivateIp)[0];
       const o = JSON.parse(settings.exportJson()) as { settings: Partial<Settings> };
       const s = o.settings;
-      s.torrserverUrl = toLan(s.torrserverUrl || '', ip, 8090);
+      s.torrservers = (s.torrservers || []).filter((x) => ip || !isLoopback(x.url)).map((x) => {
+        if (!isLoopback(x.url)) return x;
+        const { id: _own, ...rest } = x; // a new id: the entry here must keep its localhost address
+        return { ...rest, url: toLan(x.url, ip, 8090), name: isLoopback(x.name) ? '' : x.name } as typeof x;
+      });
+      (['torrserverUrl', 'torrserverUser', 'torrserverPass'] as const).forEach((k) => delete s[k]); // the list has it all
       s.qbitUrl = toLan(s.qbitUrl || '', ip, 8080);
       s.indexers = (s.indexers || []).map((i) => ({ ...i, url: toLan(i.url, ip, i.kind === 'jackett' ? 9117 : i.kind === 'prowlarr' ? 9696 : 8090) }));
       // values this device does not have must not erase the ones on the other device
@@ -60,7 +65,11 @@ export function createPairing(platform: Platform, http: Http, settings: Settings
             sync.adopt(a);
           }
           return;
-        } catch (e) { last = e instanceof CoreError ? e : new CoreError('Не удалось получить настройки', 'error'); }
+        } catch (e) {
+          // the other device closes its port after five wrong codes, after five minutes and when its screen is left
+          last = e instanceof CoreError && (e.code === 'network' || e.code === 'timeout') ? new CoreError('Второе устройство не отвечает: код больше не действует или устройства в разных сетях. Получите на нём новый код', 'network')
+            : e instanceof CoreError ? e : new CoreError('Не удалось получить настройки', 'error');
+        }
       }
       throw last;
     },

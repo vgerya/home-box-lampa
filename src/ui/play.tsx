@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Card, Download, HistoryEntry, PlayItem, TorrFile, TorrStatus, TorrentResult } from '../core/types';
-import { Btn, Modal } from './components';
+import { Btn, Modal, ViaBtn } from './components';
 import { Lamp } from './icons';
 import { ensureFocus, suspend } from './nav';
 import { router } from './router';
+import { canTakeover, switchTo, useServers, useTakeover, viaLabel } from './servers';
 import { core, dialog, toast } from './store';
 import { errText, isAbort, speed, videos, watched } from './util';
 
@@ -53,19 +54,37 @@ async function run(items: PlayItem[], index: number, src?: Source) {
       onProgress: (p) => { if (p.index !== lastIdx || p.ended || Date.now() - lastSave > 8000) { lastSave = Date.now(); lastIdx = p.index; save(p); } },
     });
     save(r);
-    if (r.error) playError(r.error, items, index, src);
+    if (r.error) playError(r.error, items, r.index, src);
+    else if (r.failed && items[r.index] && items[r.index].chapters) void afterBreak(items, r.index, src);
   } catch (e) { playError(errText(e), items, index, src); }
   finally { playing = false; suspend(false); document.documentElement.classList.remove('playing'); requestAnimationFrame(() => ensureFocus()); }
 }
+/** The player has already told about the break. Speak up only when the server is to blame and another one can take over. */
+async function afterBreak(items: PlayItem[], index: number, src?: Source) {
+  const at = router.current().key;
+  if (await canTakeover() && !playing && router.current().key === at) playError('Воспроизведение прервалось. Можно продолжить с того же места через другой сервер.', items, index, src);
+}
+/** From the last saved second, not from where this session began. */
+const fromSaved = (items: PlayItem[]) => items.map((i) => { const p = i.card && core.library.progress(i.card, i.season, i.episode); return p && !watched(p) ? { ...i, startAt: p.position } : i; });
 function playError(msg: string, items: PlayItem[], index: number, src?: Source) {
-  dialog((close) => (
+  dialog((close) => <PlayError msg={msg} items={items} index={index} src={src} close={close} />);
+}
+function PlayError({ msg, items, index, src, close }: { msg: string; items: PlayItem[]; index: number; src?: Source; close: () => void }) {
+  const it = items[index], viaTorr = !!it && !!it.chapters, take = useTakeover(viaTorr), alt = viaTorr ? take.alt : undefined;
+  const other = () => {
+    close(); switchTo(alt!);
+    if (router.current().name === 'files' && items.length === 1) return; // that screen reloads itself through the new server and plays the only file
+    if (it.card) resume({ card: it.card, season: it.season, episode: it.episode, position: 0, duration: 0, updatedAt: 0, hash: it.hash, fileIndex: it.fileIndex, link: src && src.link, torrentTitle: src && src.title });
+    else router.push({ name: 'files', title: it.title, hash: it.hash, link: src && src.link, fileIndex: it.fileIndex });
+  };
+  return (
     <Modal onClose={close} label="Не удалось воспроизвести">
-      <h2>Не удалось воспроизвести</h2><p>{msg}</p>
-      <p class="muted">Чаще всего устройство не поддерживает звук или видео этого файла. Помогает другой торрент или другой плеер.</p>
-      <div class="acts"><Btn kind="primary" af icon="refresh" onClick={() => { close(); void run(items, index, src); }}>Повторить</Btn>
+      <h2>{alt ? take.title : 'Не удалось воспроизвести'}</h2><p>{msg}</p>
+      {!alt && <p class="muted">Чаще всего устройство не поддерживает звук или видео этого файла. Помогает другой торрент или другой плеер.</p>}
+      <div class="acts">{alt && <ViaBtn label={viaLabel(alt)} run={other} />}<Btn kind={alt ? 'soft' : 'primary'} af={!alt} icon="refresh" onClick={() => { close(); void run(fromSaved(items), index, src); }}>Повторить</Btn>
         <Btn icon="sliders" onClick={() => { close(); router.push({ name: 'settings', section: 'player' }); }}>Выбрать плеер</Btn><Btn kind="plain" onClick={close}>Закрыть</Btn></div>
     </Modal>
-  ));
+  );
 }
 
 export function playLive(url: string, title: string, poster?: string) { void run([{ url, title, poster, live: true }], 0); }
@@ -80,6 +99,7 @@ export function playFile(src: Source, files: TorrFile[], file: TorrFile, fromSta
       url: core.torrserver.streamUrl(src.hash, f), title: src.card ? src.card.title : src.title,
       subtitle: f.episode != null ? `Сезон ${f.season || 1}, серия ${f.episode}` : all.length > 1 ? f.name : undefined,
       poster: src.card && (src.card.backdrop || src.card.poster), card: src.card, season: f.season, episode: f.episode, hash: src.hash, fileIndex: f.index,
+      chapters: () => core.torrserver.chapters(src.hash, f),
       startAt: p && same ? (watched(p) ? undefined : p.position) : fromStart ? undefined : f.timecode || undefined,
     };
   });
@@ -120,8 +140,9 @@ export function resume(e: HistoryEntry) {
   dialog((close) => <Resuming e={e} link={link} close={close} />);
 }
 function Resuming({ e, link, close }: { e: HistoryEntry; link: string; close: () => void }) {
-  const [s, set] = useState<TorrStatus | null>(null), [err, setErr] = useState('');
+  const [s, set] = useState<TorrStatus | null>(null), [err, setErr] = useState(''), { activeId } = useServers(false), take = useTakeover(!!err), alt = s ? undefined : take.alt;
   useEffect(() => {
+    setErr(''); set(null);
     const ac = new AbortController();
     (async () => {
       const hash = await core.torrserver.add(link, { title: e.torrentTitle || e.card.title, poster: e.card.poster, card: e.card, save: true });
@@ -134,13 +155,13 @@ function Resuming({ e, link, close }: { e: HistoryEntry; link: string; close: ()
       else router.push({ name: 'files', title: e.card.title, hash, link, card: e.card, season: e.season, episode: e.episode });
     })().catch((x) => { if (!isAbort(x) && !ac.signal.aborted) setErr(errText(x)); });
     return () => ac.abort();
-  }, []);
+  }, [activeId]);
   return (
     <Modal onClose={close} label="Продолжаем просмотр" cls="center">
-      <Lamp lit={err ? 0 : 0.5} cls={err ? 'big' : 'big breathe'} />
-      <h2>{err ? 'Торрент не открылся' : e.card.title}</h2>
-      <p>{err || (s ? `Подключаемся: пиров ${s.peers}, ${speed(s.downSpeed)}` : 'Открываем тот же торрент')}</p>
-      <div class="acts mid">{err && <Btn kind="primary" af onClick={() => { close(); router.push({ name: 'torrents', card: e.card, season: e.season, episode: e.episode }); }}>Выбрать другой торрент</Btn>}<Btn kind="plain" onClick={close}>{err ? 'Закрыть' : 'Отмена'}</Btn></div>
+      <Lamp lit={err || alt ? 0 : 0.5} cls={err || alt ? 'big' : 'big breathe'} />
+      <h2>{alt ? take.title : err ? 'Торрент не открылся' : e.card.title}</h2>
+      <p>{(alt ? take.text : err) || (s ? `Подключаемся: пиров ${s.peers}, ${speed(s.downSpeed)}` : 'Открываем тот же торрент')}</p>
+      <div class="acts mid">{alt && <ViaBtn label={viaLabel(alt)} run={() => switchTo(alt)} />}{err && <Btn kind={alt ? 'soft' : 'primary'} af={!alt} onClick={() => { close(); router.push({ name: 'torrents', card: e.card, season: e.season, episode: e.episode }); }}>Выбрать другой торрент</Btn>}<Btn kind="plain" onClick={close}>{err ? 'Закрыть' : 'Отмена'}</Btn></div>
     </Modal>
   );
 }

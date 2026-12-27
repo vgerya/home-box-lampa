@@ -19,12 +19,46 @@ async function api<T>(path: string, body?: unknown, signal?: AbortSignal, again 
   return j as T;
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** An open stream tells the app that a window exists; when the last one is gone the app quits. */
+interface NetResult { status: number; headers: Record<string, string>; text: string; finalUrl: string; netError?: string }
+interface Line { id: number; res?: NetResult; error?: string }
+/** The open stream of this window: answers to all its requests arrive here, because a browser allows only 6 connections to one address. */
+let link: { win: string; wait: Map<number, (l: Line | null) => void> } | null = null, seq = 0;
+/** The stream also tells the app that a window exists; when the last one is gone the app quits. */
 async function presence() {
   for (;;) {
-    try { const x = await fetch('/api/alive', { method: 'POST', headers: { 'X-HomeBox-Token': token } }); if (x.status === 401) await api('info'); else if (x.body) { const r = x.body.getReader(); while (!(await r.read()).done); } } catch { /* app is restarting or gone */ }
+    const win = Math.random().toString(36).slice(2) + Date.now().toString(36), wait = new Map<number, (l: Line | null) => void>();
+    try {
+      const x = await fetch('/api/alive', { method: 'POST', headers: { 'X-HomeBox-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ win }) });
+      if (x.status === 401) await api('info');
+      else if (x.body) {
+        const r = x.body.getReader(), dec = new TextDecoder(); let part: string[] = [];
+        for (;;) {
+          const c = await r.read(); if (c.done) break;
+          link = link && link.win === win ? link : { win, wait }; // the first bytes prove that the app knows this window
+          const rows = dec.decode(c.value, { stream: true }).split('\n');
+          for (let i = 0; i < rows.length; i++) {
+            part.push(rows[i]); if (i === rows.length - 1) break;
+            const s = part.join(''); part = []; if (!s) continue;
+            const l = JSON.parse(s) as Line, f = wait.get(l.id); if (f) { wait.delete(l.id); f(l); }
+          }
+        }
+      }
+    } catch { /* app is restarting or gone */ }
+    link = null; wait.forEach((f) => f(null));
     await sleep(1500);
   }
+}
+function request(q: { url: string; method: string; headers: Record<string, string>; body: string; timeoutMs: number }, signal?: AbortSignal): Promise<NetResult> {
+  const l = link;
+  if (!l) return api<NetResult>('http', q, signal); // the stream is not open yet
+  return new Promise((ok, no) => {
+    const id = ++seq;
+    const end = () => { l.wait.delete(id); if (signal) signal.removeEventListener('abort', stop); };
+    const stop = () => { end(); no(abortError()); api('http/cancel', { win: l.win, id }).catch(() => {}); };
+    l.wait.set(id, (r) => { end(); if (r && r.res) ok(r.res); else no(r ? new Error(r.error || 'Ошибка приложения') : netError(false, q.url)); });
+    if (signal) signal.addEventListener('abort', stop);
+    api('http/start', { win: l.win, id, ...q }).catch((e) => { if (l.wait.has(id)) { end(); no(e); } });
+  });
 }
 /** Browser storage belongs to an address, so on a spare port the saved library looks empty. Say why. */
 function portNotice() {
@@ -76,7 +110,7 @@ export function macPlatform(): Platform {
     id: 'mac', deviceName: 'MacBook',
     async http(r) {
       if (r.signal && r.signal.aborted) throw abortError();
-      const x = await api<{ status: number; headers: Record<string, string>; text: string; finalUrl: string; netError?: string }>('http', { url: r.url, method: r.method || 'GET', headers: r.headers || {}, body: r.body == null ? '' : r.body, timeoutMs: r.timeoutMs || 15000 }, r.signal);
+      const x = await request({ url: r.url, method: r.method || 'GET', headers: r.headers || {}, body: r.body == null ? '' : r.body, timeoutMs: r.timeoutMs || 15000 }, r.signal);
       if (x.netError) throw netError(x.netError === 'timeout', r.url);
       return x;
     },

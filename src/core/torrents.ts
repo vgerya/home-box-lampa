@@ -151,10 +151,10 @@ export function createTorrents(http: Http, settings: () => Settings, englishTitl
   }
   const tsAuth = (e: Endpoint): Record<string, string> => {
     const st = settings();
-    const mine = endpoint(st.torrserverUrl, 8090);
     // the saved password goes only to the TorrServer it was entered for
-    const user = e.user || (mine && mine.base === e.base ? st.torrserverUser : '');
-    const pass = e.user ? e.pass : st.torrserverPass;
+    const mine = (st.torrservers || []).filter((x) => { const p = endpoint(x.url, 8090); return !!p && p.base === e.base; })[0];
+    const user = e.user || (mine && mine.user) || '';
+    const pass = e.user ? e.pass : (mine && mine.pass) || '';
     return user ? { Authorization: 'Basic ' + base64Utf8(user + ':' + pass) } : {};
   };
   async function torrserver(ix: Indexer, q: string): Promise<SourceResult> {

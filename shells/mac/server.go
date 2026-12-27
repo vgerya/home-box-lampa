@@ -33,6 +33,9 @@ type server struct {
 	localMu sync.Mutex
 	local   map[string]string // random id -> video the user chose to play
 
+	winMu sync.Mutex
+	wins  map[string]*window
+
 	quit     chan struct{}
 	quitOnce sync.Once
 	mu       sync.Mutex
@@ -42,7 +45,7 @@ type server struct {
 }
 
 func newServer(web fs.FS, port int, token string) *server {
-	return &server{web: web, port: port, token: token, pair: newPairing(deviceName()), players: newPlayers(), quit: make(chan struct{}), local: map[string]string{},
+	return &server{web: web, port: port, token: token, pair: newPairing(deviceName()), players: newPlayers(), quit: make(chan struct{}), local: map[string]string{}, wins: map[string]*window{},
 		client: &http.Client{
 			Transport: &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 				MaxIdleConnsPerHost: 6, IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ForceAttemptHTTP2: true},
@@ -50,6 +53,9 @@ func newServer(web fs.FS, port int, token string) *server {
 				// "magnet:" redirects from indexers are returned to the UI instead of failing
 				if len(via) >= 10 || (r.URL.Scheme != "http" && r.URL.Scheme != "https") {
 					return http.ErrUseLastResponse
+				}
+				if r.URL.Host != via[0].URL.Host { // Go itself drops only Authorization and Cookie here
+					r.Header.Del("X-Api-Key")
 				}
 				return nil
 			},
@@ -133,6 +139,14 @@ func (s *server) handler() http.Handler {
 		return nil, nil
 	}))
 	api("http", handle(s.proxy))
+	api("http/start", handle(s.startHTTP))
+	api("http/cancel", handle(func(_ context.Context, q struct {
+		Win string
+		ID  int
+	}) (any, error) {
+		s.cancelHTTP(q.Win, q.ID)
+		return nil, nil
+	}))
 	api("ips", handle(func(context.Context, none) (any, error) { return map[string]any{"ips": localIPs()}, nil }))
 	api("players", handle(func(context.Context, none) (any, error) { return map[string]any{"players": s.players.list()}, nil }))
 	api("play", handle(func(_ context.Context, q playRequest) (any, error) { return s.players.play(q) }))
@@ -228,10 +242,81 @@ func (s *server) static(w http.ResponseWriter, r *http.Request) {
 
 // ---- presence ----
 
+// window is one open page. A browser keeps at most 6 connections to us, so the answers of all its requests share this one
+// stream: otherwise a network scan with dozens of silent addresses would block everything else on the page.
+type window struct {
+	ctx  context.Context
+	out  chan []byte
+	mu   sync.Mutex
+	jobs map[int]context.CancelFunc
+}
+type startIn struct {
+	Win string
+	ID  int
+	httpIn
+}
+
+func (s *server) startHTTP(_ context.Context, q startIn) (any, error) {
+	s.winMu.Lock()
+	w := s.wins[q.Win]
+	s.winMu.Unlock()
+	if w == nil {
+		return nil, errors.New("Окно устарело, обновите страницу")
+	}
+	ctx, cancel := context.WithCancel(w.ctx)
+	w.mu.Lock()
+	w.jobs[q.ID] = cancel
+	w.mu.Unlock()
+	go func() {
+		defer func() { cancel(); w.mu.Lock(); delete(w.jobs, q.ID); w.mu.Unlock() }()
+		line := struct {
+			ID    int    `json:"id"`
+			Res   any    `json:"res,omitempty"`
+			Error string `json:"error,omitempty"`
+		}{ID: q.ID}
+		res, err := s.proxy(ctx, q.httpIn)
+		if line.Res = res; err != nil {
+			line.Error = err.Error()
+		}
+		b, err := json.Marshal(line)
+		if err != nil {
+			return
+		}
+		select {
+		case w.out <- append(b, '\n'):
+		case <-ctx.Done():
+		}
+	}()
+	return nil, nil
+}
+
+func (s *server) cancelHTTP(win string, id int) {
+	s.winMu.Lock()
+	w := s.wins[win]
+	s.winMu.Unlock()
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	if c := w.jobs[id]; c != nil {
+		c()
+	}
+	w.mu.Unlock()
+}
+
 func (s *server) aliveStream(w http.ResponseWriter, r *http.Request) {
 	f, ok := w.(http.Flusher)
 	if !ok {
 		return
+	}
+	var q struct{ Win string }
+	_ = json.NewDecoder(r.Body).Decode(&q)
+	win := &window{ctx: r.Context(), out: make(chan []byte, 64), jobs: map[int]context.CancelFunc{}}
+	if q.Win != "" {
+		s.winMu.Lock()
+		s.wins[q.Win] = win
+		s.winMu.Unlock()
+		defer func() { s.winMu.Lock(); delete(s.wins, q.Win); s.winMu.Unlock() }()
 	}
 	s.mu.Lock()
 	s.alive++
@@ -246,8 +331,9 @@ func (s *server) aliveStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(200)
 	t := time.NewTicker(20 * time.Second)
 	defer t.Stop()
+	line := []byte("\n") // an empty line only shows that we are here
 	for {
-		if _, err := io.WriteString(w, "."); err != nil {
+		if _, err := w.Write(line); err != nil {
 			return
 		}
 		f.Flush()
@@ -257,6 +343,8 @@ func (s *server) aliveStream(w http.ResponseWriter, r *http.Request) {
 		case <-s.quit:
 			return
 		case <-t.C:
+			line = []byte("\n")
+		case line = <-win.out:
 		}
 	}
 }
