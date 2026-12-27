@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -126,7 +125,9 @@ func (s *server) handler() http.Handler {
 		}
 	})
 	api := func(p string, h http.HandlerFunc) { m.HandleFunc("/api/"+p, s.guard(h)) }
-	api("info", handle(func(context.Context, none) (any, error) { return map[string]any{"fallbackPort": s.fallback}, nil }))
+	api("info", handle(func(context.Context, none) (any, error) {
+		return map[string]any{"fallbackPort": s.fallback, "os": osName}, nil
+	}))
 	api("alive", s.aliveStream)
 	api("quit", handle(func(context.Context, none) (any, error) {
 		time.AfterFunc(200*time.Millisecond, s.stop)
@@ -146,12 +147,11 @@ func (s *server) handler() http.Handler {
 		return nil, nil
 	}))
 	api("reveal", handle(func(_ context.Context, q struct{ Path string }) (any, error) {
-		home, _ := os.UserHomeDir()
-		p, err := revealPath(q.Path, home, "/Volumes")
+		p, err := revealPath(localPath(q.Path), fileRoots()...)
 		if err != nil {
 			return nil, err
 		}
-		return nil, exec.Command(opener(), "-R", p).Run()
+		return nil, reveal(p)
 	}))
 	api("pair/start", handle(func(_ context.Context, q struct{ Payload string }) (any, error) {
 		if q.Payload == "" {
@@ -221,7 +221,7 @@ func (s *server) static(w http.ResponseWriter, r *http.Request) {
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("Cache-Control", "no-store")
 		// Other sites cannot read this page (no CORS), so the token stays with us.
-		b = bytes.Replace(b, []byte("<head>"), []byte(`<head><meta name="homebox-token" content="`+s.token+`">`), 1)
+		b = bytes.Replace(b, []byte("<head>"), []byte(`<head><meta name="homebox-token" content="`+s.token+`"><meta name="homebox-os" content="`+osName+`">`), 1)
 	}
 	_, _ = w.Write(b)
 }
@@ -364,7 +364,7 @@ func localIPs() []string {
 	ifs, _ := net.Interfaces()
 	for _, i := range ifs {
 		// utun/awdl/bridge are VPN, AirDrop and VM interfaces, not the home network
-		if i.Flags&net.FlagUp == 0 || i.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 || strings.HasPrefix(i.Name, "awdl") || strings.HasPrefix(i.Name, "bridge") || strings.HasPrefix(i.Name, "docker") {
+		if i.Flags&net.FlagUp == 0 || i.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 || strings.HasPrefix(i.Name, "awdl") || strings.HasPrefix(i.Name, "bridge") || strings.HasPrefix(i.Name, "docker") || virtualNIC(i.Name) {
 			continue
 		}
 		as, _ := i.Addrs()
@@ -382,12 +382,12 @@ func localIPs() []string {
 func deviceName() string {
 	h, _ := os.Hostname()
 	if h = strings.TrimSuffix(h, ".local"); h == "" {
-		h = "Mac"
+		h = thisDevice
 	}
 	return h
 }
 
-// revealPath accepts only existing, visible files inside the given roots. They are shown in Finder, never opened.
+// revealPath accepts only existing, visible files inside the given roots. They are shown in Finder or Explorer, never opened.
 func revealPath(p string, roots ...string) (string, error) {
 	bad := errors.New("Этот путь открыть нельзя")
 	if !filepath.IsAbs(p) {
@@ -395,7 +395,7 @@ func revealPath(p string, roots ...string) (string, error) {
 	}
 	real, err := filepath.EvalSymlinks(filepath.Clean(p))
 	if err != nil {
-		return "", errors.New("Файл не найден на этом Mac")
+		return "", errors.New("Файл не найден на этом " + thisDevice)
 	}
 	for _, root := range roots {
 		r, err := filepath.EvalSymlinks(root)
@@ -403,6 +403,7 @@ func revealPath(p string, roots ...string) (string, error) {
 			continue
 		}
 		rel, err := filepath.Rel(r, real)
+		rel = filepath.ToSlash(rel) // Windows paths use backslashes
 		if err != nil || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, ".") && rel != "." || strings.Contains(rel, "/.") {
 			continue
 		}
@@ -411,18 +412,17 @@ func revealPath(p string, roots ...string) (string, error) {
 	return "", bad
 }
 
-// ---- finished downloads on this Mac ----
+// ---- finished downloads on this computer ----
 
 var videoExt = map[string]bool{".mkv": true, ".mp4": true, ".m4v": true, ".avi": true, ".mov": true, ".ts": true, ".m2ts": true, ".webm": true, ".wmv": true, ".mpg": true, ".mpeg": true, ".vob": true, ".flv": true, ".ogv": true, ".3gp": true}
 
-// videoPath turns a file:// link into a real path and accepts only visible video files in the home folder or on external disks.
+// videoPath turns a file:// link into a real path and accepts only visible video files in the home folder or on external disks (other drives on Windows).
 func videoPath(link string) (string, error) {
 	u, err := url.Parse(link)
 	if err != nil || u.Scheme != "file" || (u.Host != "" && u.Host != "localhost") {
 		return "", errors.New("Неверная ссылка на файл")
 	}
-	home, _ := os.UserHomeDir()
-	p, err := revealPath(u.Path, home, "/Volumes")
+	p, err := revealPath(localPath(u.Path), fileRoots()...)
 	if err != nil {
 		return "", err
 	}
@@ -472,4 +472,15 @@ func (s *server) media(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "video/x-matroska")
 	}
 	http.ServeContent(w, r, "", st.ModTime(), file)
+}
+
+// virtualNIC tells Hyper-V, WSL, VirtualBox and VMware adapters on Windows from the real network.
+func virtualNIC(name string) bool {
+	n := strings.ToLower(name)
+	for _, v := range []string{"vethernet", "virtualbox", "vmware", "hyper-v", "loopback"} {
+		if strings.Contains(n, v) {
+			return true
+		}
+	}
+	return false
 }

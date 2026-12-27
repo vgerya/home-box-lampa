@@ -9,10 +9,8 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -37,6 +35,12 @@ type playState struct {
 	Tracked  bool    `json:"tracked"`
 }
 type player struct{ id, name, path string }
+
+// ipcConn is the mpv JSON IPC channel: a unix socket, or a named pipe on Windows.
+type ipcConn interface {
+	io.ReadWriteCloser
+	SetReadDeadline(time.Time) error
+}
 type session struct {
 	mu  sync.Mutex
 	st  playState
@@ -49,41 +53,6 @@ type players struct {
 }
 
 func newPlayers() *players { return &players{runs: map[string]*session{}, find: detectPlayers} }
-
-func detectPlayers() []player {
-	home, _ := os.UserHomeDir()
-	apps := []string{"/Applications", filepath.Join(home, "Applications")}
-	first := func(paths ...string) string {
-		for _, p := range paths {
-			if st, err := os.Stat(p); err == nil && !st.IsDir() {
-				return p
-			}
-		}
-		return ""
-	}
-	in := func(rel string) []string {
-		r := []string{}
-		for _, a := range apps {
-			r = append(r, filepath.Join(a, rel))
-		}
-		return r
-	}
-	out := []player{}
-	if p := first(in("IINA.app/Contents/MacOS/iina-cli")...); p != "" {
-		out = append(out, player{"iina", "IINA", p})
-	}
-	mpv := first(append([]string{"/opt/homebrew/bin/mpv", "/usr/local/bin/mpv", "/opt/local/bin/mpv"}, in("mpv.app/Contents/MacOS/mpv")...)...)
-	if mpv == "" {
-		mpv, _ = exec.LookPath("mpv")
-	}
-	if mpv != "" {
-		out = append(out, player{"mpv", "mpv", mpv})
-	}
-	if p := first(in("VLC.app/Contents/MacOS/VLC")...); p != "" {
-		out = append(out, player{"vlc", "VLC", p})
-	}
-	return out
-}
 
 func (p *players) list() []map[string]string {
 	out := []map[string]string{}
@@ -135,7 +104,7 @@ func (p *players) play(q playRequest) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		q.Items[n].URL = (&url.URL{Scheme: "file", Path: p}).String()
+		q.Items[n].URL = fileURL(p)
 	}
 	var pl *player
 	for _, x := range p.find() {
@@ -157,11 +126,11 @@ func (p *players) play(q playRequest) (any, error) {
 	var track func(done <-chan struct{})
 	switch pl.id {
 	case "mpv":
-		sock := filepath.Join(dir, "s")
+		sock := ipcPath(dir)
 		cmd = exec.Command(pl.path, mpvArgs(q, sock)...)
 		track = func(d <-chan struct{}) { s.trackMPV(sock, d) }
 	case "iina":
-		sock := filepath.Join(dir, "s")
+		sock := ipcPath(dir)
 		cmd = exec.Command(pl.path, iinaArgs(q.Items[q.Index], sock)...)
 		track = func(d <-chan struct{}) { s.trackMPV(sock, d) }
 	case "vlc":
@@ -173,6 +142,7 @@ func (p *players) play(q playRequest) (any, error) {
 		cmd = exec.Command(pl.path, vlcArgs(q.Items[q.Index], port, pass)...)
 		track = func(d <-chan struct{}) { s.trackVLC(port, pass, d) }
 	}
+	prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		_ = os.RemoveAll(dir)
 		return nil, errors.New("Не удалось запустить " + pl.name)
@@ -250,12 +220,12 @@ func freePort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
-// trackMPV follows mpv (or IINA, which embeds it) through the JSON IPC socket.
+// trackMPV follows mpv (or IINA, which embeds it) through the JSON IPC socket or pipe.
 func (s *session) trackMPV(sock string, done <-chan struct{}) {
-	var c net.Conn
+	var c ipcConn
 	for i := 0; ; i++ {
 		var err error
-		if c, err = net.Dial("unix", sock); err == nil {
+		if c, err = dialIPC(sock); err == nil {
 			break
 		}
 		select {
@@ -265,7 +235,13 @@ func (s *session) trackMPV(sock string, done <-chan struct{}) {
 		}
 	}
 	defer c.Close()
-	go func() { <-done; _ = c.SetReadDeadline(time.Now().Add(500 * time.Millisecond)) }()
+	go func() {
+		<-done
+		// A socket lets the last events arrive; a Windows pipe cannot time out, so it is closed, which cancels the read.
+		if c.SetReadDeadline(time.Now().Add(500*time.Millisecond)) != nil {
+			_ = c.Close()
+		}
+	}()
 	for i, p := range []string{"time-pos", "duration", "playlist-pos"} {
 		fmt.Fprintf(c, `{"command":["observe_property",%d,"%s"]}`+"\n", i+1, p)
 	}

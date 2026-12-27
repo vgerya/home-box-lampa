@@ -1,4 +1,4 @@
-// Home Box Lampa for macOS: a small local web server that shows the bundled UI in a browser app window.
+// Home Box Lampa for macOS and Windows: a small local web server that shows the bundled UI in a browser app window.
 package main
 
 import (
@@ -15,8 +15,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -61,46 +59,6 @@ func alreadyRunning(port int) bool {
 	defer r.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 64))
 	return r.StatusCode == 200 && string(b) == "homebox-mac"
-}
-
-// openWindow prefers a Chromium browser in app mode, otherwise the default browser.
-func openWindow(url string) {
-	home, _ := os.UserHomeDir()
-	for _, name := range []string{"Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium", "Vivaldi"} {
-		for _, dir := range []string{"/Applications", filepath.Join(home, "Applications")} {
-			app := filepath.Join(dir, name+".app")
-			if _, err := os.Stat(app); err != nil {
-				continue
-			}
-			if exec.Command("/usr/bin/open", "-n", "-a", app, "--args", "--app="+url, "--window-size=1360,860").Run() == nil {
-				return
-			}
-		}
-	}
-	openURL(url)
-}
-
-func openURL(url string) { _ = exec.Command(opener(), url).Run() }
-
-func opener() string {
-	if _, err := os.Stat("/usr/bin/open"); err == nil {
-		return "/usr/bin/open"
-	}
-	return "xdg-open"
-}
-
-func setupLog() {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return
-	}
-	dir := filepath.Join(home, "Library", "Logs")
-	if _, err := os.Stat(dir); err != nil {
-		return
-	}
-	if f, err := os.OpenFile(filepath.Join(dir, "HomeBoxLampa.log"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600); err == nil {
-		log.SetOutput(f)
-	}
 }
 
 func main() {

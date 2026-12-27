@@ -72,6 +72,9 @@ func TestStatic(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), tok) || w.Header().Get("X-Frame-Options") != "DENY" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "script-src 'self';") {
 		t.Fatal("index", w.Code, w.Header())
 	}
+	if !strings.Contains(w.Body.String(), `<meta name="homebox-os" content="`+osName+`">`) {
+		t.Fatal("the page should say which system it runs on")
+	}
 	if w.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatal("the page with the token must not be readable by other sites")
 	}

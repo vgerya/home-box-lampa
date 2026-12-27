@@ -1,6 +1,7 @@
 import type { PlayItem } from '../../core/types';
 import type { Engine, EngineEvents, Track, Tracks } from './engine';
 import { cleanSub, langName } from './engine';
+import { playerNames } from '../util';
 
 const W = window as any;
 let hlsLoad: Promise<any> | null = null;
@@ -25,8 +26,8 @@ export function html5Engine(host: HTMLElement): Engine {
   const failText = () => {
     const c = v.error ? v.error.code : 0;
     if (c === 2) return ['Связь с источником прервалась. Проверьте TorrServer и сеть.', false] as const;
-    if (c === 3) return ['Браузер не смог декодировать видео. Часто помогает другой плеер (IINA, mpv, VLC) или другая раздача.', true] as const;
-    return ['Браузер не открыл этот файл: либо он не знает формат (MKV с HEVC, звук AC3/DTS), либо TorrServer недоступен. Откройте в IINA, mpv или VLC.', true] as const;
+    if (c === 3) return ['Браузер не смог декодировать видео. Часто помогает другой плеер (' + playerNames() + ') или другая раздача.', true] as const;
+    return ['Браузер не открыл этот файл: либо он не знает формат (MKV с HEVC, звук AC3/DTS), либо TorrServer недоступен. Откройте в ' + playerNames() + '.', true] as const;
   };
   const on = (n: string, f: () => void) => v.addEventListener(n, () => { if (ev) f(); });
   on('loadedmetadata', () => {
@@ -41,7 +42,7 @@ export function html5Engine(host: HTMLElement): Engine {
   let soundless = false;
   const notice = () => {
     if (!soundless) return;
-    const n = document.createElement('div'); n.textContent = 'Похоже, браузер не умеет звук этого файла (AC3/DTS). Нажмите «Другой плеер», чтобы открыть в IINA, mpv или VLC.';
+    const n = document.createElement('div'); n.textContent = 'Похоже, браузер не умеет звук этого файла (AC3/DTS). Нажмите «Другой плеер», чтобы открыть в ' + playerNames() + '.';
     n.setAttribute('style', 'position:absolute;left:50%;top:14%;transform:translateX(-50%);max-width:36em;padding:.8em 1.2em;border-radius:.8em;background:rgba(20,16,30,.94);text-align:center;pointer-events:none');
     host.appendChild(n); setTimeout(() => { if (n.parentNode) n.parentNode.removeChild(n); }, 9000);
   };

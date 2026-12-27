@@ -1,9 +1,10 @@
-// node scripts/package.mjs tizen|android|mac|all  ->  dist-out/
+// node scripts/package.mjs tizen|android|mac|windows|all  ->  dist-out/
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildWeb, mb, out, root, run, version, webCopy } from './lib.mjs';
+import { iconSyso } from './winres.mjs';
 
 const what = process.argv[2] || 'all';
 const work = mkdtempSync(join(tmpdir(), 'hb-pack-'));
@@ -65,6 +66,30 @@ function mac() {
     console.log('Mac:', f, mb(f));
   } finally { rmSync(web, { recursive: true, force: true }); mkdirSync(web); writeFileSync(join(web, 'index.html'), keep); }
 }
+/** The same Go app for Windows: one .exe per CPU, no installer. The console window is hidden by -H windowsgui. */
+function windows() {
+  need('go', ['version'], 'Нужен Go 1.22 или новее.');
+  const src = join(root, 'shells/mac'), web = join(src, 'web');
+  const keep = readFileSync(join(src, 'placeholder.html'));
+  const archs = [['amd64', 'HomeBoxLampa.exe'], ['arm64', 'HomeBoxLampa-arm64.exe']];
+  const syso = (a) => join(src, `rsrc_windows_${a}.syso`); // linked only into the windows/<arch> build
+  try {
+    webCopy(web, { classic: false, hls: true });
+    const dir = join(work, 'win/Home Box Lampa'); mkdirSync(dir, { recursive: true });
+    const png = readFileSync(join(root, 'shells/common/icon-256.png'));
+    for (const [a, exe] of archs) {
+      writeFileSync(syso(a), iconSyso(png, a));
+      run('go', ['build', '-trimpath', '-ldflags', '-s -w -H windowsgui', '-o', join(dir, exe), '.'], { cwd: src, env: { ...process.env, CGO_ENABLED: '0', GOOS: 'windows', GOARCH: a, GOFLAGS: '-p=2', GOPROXY: 'off' } });
+    }
+    const text = readFileSync(join(src, 'README-Windows.txt'), 'utf8').replaceAll('@VERSION@', version);
+    writeFileSync(join(dir, 'README-Windows.txt'), '\ufeff' + text.replace(/\r?\n/g, '\r\n')); // BOM and CRLF for Notepad
+    const f = join(out, 'HomeBoxLampa-Windows.zip'); zip(join(work, 'win'), f);
+    console.log('Windows:', f, mb(f));
+  } finally {
+    for (const [a] of archs) rmSync(syso(a), { force: true });
+    rmSync(web, { recursive: true, force: true }); mkdirSync(web); writeFileSync(join(web, 'index.html'), keep);
+  }
+}
 /** Fat Mach-O: one file for Apple silicon and Intel. */
 function universal(bins) {
   const cpu = [[0x0100000c, 0], [0x01000007, 3]], align = 14, page = 1 << align; let off = page;
@@ -86,7 +111,7 @@ function sign(app) {
 
 try {
   buildWeb();
-  const all = { tizen, android, mac };
+  const all = { tizen, android, mac, windows };
   const list = what === 'all' ? Object.keys(all) : [what];
   for (const t of list) { if (!all[t]) throw new Error('Неизвестная цель: ' + t); all[t](); }
 } catch (e) { console.error('Ошибка сборки: ' + e.message); process.exitCode = 1; } finally { rmSync(work, { recursive: true, force: true }); }

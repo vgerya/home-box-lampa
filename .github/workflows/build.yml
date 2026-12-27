@@ -57,8 +57,22 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: mac, path: dist-out/HomeBoxLampa-Mac.zip }
 
+  windows:
+    runs-on: ubuntu-latest # a cross-compile: Go builds the .exe without Windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.22' }
+      - run: npm ci
+      - run: cd shells/mac && GOOS=windows go vet ./...
+      - run: node scripts/package.mjs windows
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist-out/HomeBoxLampa-Windows.zip }
+
   release:
-    needs: [tv-android, mac]
+    needs: [tv-android, mac, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,4 +88,4 @@ jobs:
             if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then TAG="$TAG-build$GITHUB_RUN_NUMBER"; fi
           fi
           gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Home Box Lampa $TAG" --notes "Файлы для установки: телевизор (.wgt), Android (.apk), Mac (.zip). Шаги установки в README."
+            --title "Home Box Lampa $TAG" --notes "Файлы для установки: телевизор (.wgt), Android (.apk), Mac (.zip), Windows (.zip). Шаги установки в README."

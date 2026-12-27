@@ -1,5 +1,5 @@
 import type { HttpRequest, HttpResponse, Platform, PlayItem, PlayResult } from '../core/types';
-import { abortError, netError } from './util';
+import { abortError, netError, shellOs } from './util';
 import { playInternal } from './web';
 
 let token = '';
@@ -79,7 +79,7 @@ export function macPlatform(): Platform {
     return x;
   }
   return {
-    id: 'mac', deviceName: 'MacBook',
+    id: 'mac', deviceName: shellOs() === 'windows' ? 'Компьютер Windows' : 'MacBook',
     http,
     localIps: () => api<{ ips: string[] }>('ips').then((r) => r.ips),
     players: () => list().then((l) => [{ id: 'internal', name: 'Встроенный плеер' }].concat(l)),
@@ -96,7 +96,7 @@ export function macPlatform(): Platform {
         return await external(items.map((x, i) => (i === r.index ? { ...x, startAt: r.position } : x)), r.index, r.external, o.onProgress);
       } finally { busy = false; }
     },
-    // file:///… is only revealed in Finder, never executed
+    // file:///… is only revealed in Finder or Explorer, never executed
     openExternal: (url) => { (/^file:/i.test(url) ? api('reveal', { path: decodeURIComponent(url.replace(/^file:\/\//i, '')) }) : api('open', { url })).catch(() => {}); },
     onBack: () => { /* the UI handles Esc itself */ },
     exit: () => { api('quit').catch(() => {}); window.close(); },

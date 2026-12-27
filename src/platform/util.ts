@@ -6,6 +6,10 @@ export function netError(timeout: boolean, url: string): Error {
   const e = new Error((timeout ? 'Нет ответа от ' : 'Нет связи с ') + hostOf(url)); if (timeout) e.name = 'TimeoutError'; return e;
 }
 export const isHttp = (u: string) => /^https?:\/\//i.test(u);
+/** The desktop app marks its page with the system it runs on: "mac" or "windows". */
+export const shellOs = () => { const m = typeof document !== 'undefined' ? document.querySelector('meta[name="homebox-os"]') : null; return m ? m.getAttribute('content') || '' : ''; };
+/** Separate players worth installing here. IINA exists only for macOS. */
+export const playerNames = () => (shellOs() === 'windows' ? 'VLC или mpv' : 'IINA, mpv или VLC');
 
 /** Tizen lifts CORS for packaged apps, but only XHR can read every header there; fetch in Chromium 63 ignores AbortSignal. */
 export function xhr(r: HttpRequest, withCredentials: boolean): Promise<HttpResponse> {
