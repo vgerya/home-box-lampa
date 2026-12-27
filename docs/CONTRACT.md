@@ -16,3 +16,5 @@ Targets: Samsung Tizen TV (remote), Android phone (touch, portrait), MacBook (mo
 - package.json/vite/tsconfig are pre-scaffolded; adding a dep: `npm i x` (one at a time; coordinate by not removing others' deps).
 - src/core/index.ts exports `createCore(platform: Platform): Core`.
 ## Commands: `npm run typecheck`, `npm test` (vitest), `npm run build` -> dist/
+## Primary TV
+Samsung QE49Q67RAUXUA (2019, Q67R, 49", 4K, Tizen 5.0 = Chromium 63, 1920x1080 web viewport). Per general knowledge: HEVC/H.264/VP9, HDR10/HDR10+/HLG; no Dolby Vision, no AV1, no DTS audio. On tizen platform UI flags such releases with a soft warning badge («Может не воспроизвестись: DTS»), never hides them. ReleaseInfo.codec should carry av1/hevc/h264, hdr should carry DV/HDR10+/HDR10, and add optional `audio?: string` (DTS/AC3/EAC3/TrueHD/AAC).

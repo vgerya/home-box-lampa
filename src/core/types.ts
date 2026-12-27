@@ -22,7 +22,7 @@ export interface SearchResult { media: Card[]; people: PersonRef[] }
 export interface Page<T> { items: T[]; page: number; totalPages: number }
 
 export interface ReleaseInfo { // parsed from release title
-  quality?: '2160p' | '1080p' | '720p' | '480p'; source?: string; codec?: string; hdr?: string;
+  quality?: '2160p' | '1080p' | '720p' | '480p'; source?: string; codec?: string; hdr?: string; audio?: string;
   voices: string[]; subtitles: boolean; seasons: number[]; episodesFrom?: number; episodesTo?: number; episodesTotal?: number; year?: number;
 }
 export interface TorrentResult {
