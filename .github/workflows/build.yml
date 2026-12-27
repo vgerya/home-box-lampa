@@ -1,0 +1,72 @@
+name: Build apps
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  tv-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14' }
+      - run: npm ci
+      - run: npm test
+      - name: Android signing key
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          if [ -z "$KS" ]; then
+            echo "::warning::ANDROID_KEYSTORE_B64 secret is missing: a one-off signing key is used, so the next build will not install over this one."
+            exit 0
+          fi
+          mkdir -p dist-out/keys
+          echo "$KS" | base64 -d > dist-out/keys/homebox-release.jks
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=homebox\n' "$PWD/dist-out/keys/homebox-release.jks" "$PASS" > dist-out/keys/key.properties
+      - run: node scripts/package.mjs tizen
+      - run: node scripts/package.mjs android
+      - run: rm -rf dist-out/keys
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv-android
+          path: |
+            dist-out/HomeBoxLampa-TV.wgt
+            dist-out/tizen-install.sh
+            dist-out/HomeBoxLampa-Android.apk
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.22' }
+      - run: npm ci
+      - run: node scripts/package.mjs mac
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: dist-out/HomeBoxLampa-Mac.zip }
+
+  release:
+    needs: [tv-android, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
+        run: |
+          gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Home Box Lampa $TAG" --notes "Файлы для установки: телевизор (.wgt), Android (.apk), Mac (.zip). Шаги установки в README."
