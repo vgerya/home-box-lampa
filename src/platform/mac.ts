@@ -1,4 +1,4 @@
-import type { Platform, PlayItem, PlayResult } from '../core/types';
+import type { HttpRequest, HttpResponse, Platform, PlayItem, PlayResult } from '../core/types';
 import { abortError, netError } from './util';
 import { playInternal } from './web';
 
@@ -72,14 +72,15 @@ export function macPlatform(): Platform {
     if (r.ended && !playlist && !r.error && r.index < items.length - 1) return external(items, r.index + 1, player, onProgress);
     return r;
   }
+  async function http(r: HttpRequest): Promise<HttpResponse> {
+    if (r.signal && r.signal.aborted) throw abortError();
+    const x = await api<{ status: number; headers: Record<string, string>; text: string; finalUrl: string; netError?: string }>('http', { url: r.url, method: r.method || 'GET', headers: r.headers || {}, body: r.body == null ? '' : r.body, timeoutMs: r.timeoutMs || 15000 }, r.signal);
+    if (x.netError) throw netError(x.netError === 'timeout', r.url);
+    return x;
+  }
   return {
     id: 'mac', deviceName: 'MacBook',
-    async http(r) {
-      if (r.signal && r.signal.aborted) throw abortError();
-      const x = await api<{ status: number; headers: Record<string, string>; text: string; finalUrl: string; netError?: string }>('http', { url: r.url, method: r.method || 'GET', headers: r.headers || {}, body: r.body == null ? '' : r.body, timeoutMs: r.timeoutMs || 15000 }, r.signal);
-      if (x.netError) throw netError(x.netError === 'timeout', r.url);
-      return x;
-    },
+    http,
     localIps: () => api<{ ips: string[] }>('ips').then((r) => r.ips),
     players: () => list().then((l) => [{ id: 'internal', name: 'Встроенный плеер' }].concat(l)),
     async play(items, index, o) {
@@ -90,7 +91,7 @@ export function macPlatform(): Platform {
         // Finished downloads: the page cannot read file://, so the app serves the chosen videos under one-time addresses.
         const files = items.map((x) => x.url).filter((u) => /^file:/i.test(u));
         const urls = files.length ? (await api<{ urls: Record<string, string> }>('local', { files })).urls : {};
-        const r = await playInternal(files.length ? items.map((x) => (urls[x.url] ? { ...x, url: urls[x.url] } : x)) : items, index, o.onProgress, list);
+        const r = await playInternal(files.length ? items.map((x) => (urls[x.url] ? { ...x, url: urls[x.url] } : x)) : items, index, o.onProgress, list, http);
         if (!r.external) return r;
         return await external(items.map((x, i) => (i === r.index ? { ...x, startAt: r.position } : x)), r.index, r.external, o.onProgress);
       } finally { busy = false; }

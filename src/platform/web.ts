@@ -26,8 +26,8 @@ export async function fetchHttp(r: HttpRequest): Promise<HttpResponse> {
     throw netError(timedOut, r.url); // here it may also be the browser refusing a cross-site request
   } finally { clearTimeout(t); if (r.signal) r.signal.removeEventListener('abort', stop); }
 }
-export function playInternal(items: PlayItem[], index: number, onProgress: (r: PlayResult) => void, external?: () => Promise<{ id: string; name: string }[]>): Promise<OverlayResult> {
-  return runPlayer(html5Engine, items, index, { tv: false, plane: false, onProgress, external });
+export function playInternal(items: PlayItem[], index: number, onProgress: (r: PlayResult) => void, external?: () => Promise<{ id: string; name: string }[]>, http: (r: HttpRequest) => Promise<HttpResponse> = fetchHttp): Promise<OverlayResult> {
+  return runPlayer(html5Engine, items, index, { tv: false, plane: false, onProgress, external, http });
 }
 export function webPlatform(): Platform {
   return {
