@@ -263,3 +263,5 @@ h1, h2, h3 { font-weight: 600; }
 .srv.off h2, .srv.off .url-t { opacity: .55; } .srv .acts .toggle { margin-left: auto; } .srv-ed { margin-top: 1rem; }
 .opt-l { display: flex; align-items: center; min-width: 0; } .opt .sdot { margin-right: .8rem; }
 .failover { display: inline-flex; align-items: center; } .acts > .failover > .btn { margin: 0; } .failover .res { min-height: 2.75rem; padding: 0 .9rem; }
+
+.ghelp { margin: .6rem 0 1rem; } .ghelp ol { margin: .4rem 0; padding-left: 1.4rem; } .ghelp li { margin: .45rem 0; line-height: 1.4; } .ghelp li .btn { margin-left: .4rem; vertical-align: middle; } .ghelp .url { color: var(--amber); word-break: break-all; }

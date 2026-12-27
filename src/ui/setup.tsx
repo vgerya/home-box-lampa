@@ -109,7 +109,7 @@ export function Google() {
     const a = new AbortController(); ac.current = a; setErr(''); setBusy(true);
     core.sync.connect((x) => { if (!a.signal.aborted) setC(x); }, a.signal).then(() => { setC(null); setBusy(false); toast('Google Диск подключён'); }, (e) => { if (a.signal.aborted || isAbort(e)) return; setC(null); setBusy(false); setErr(errText(e)); });
   };
-  const fields = <><Field label="Google client ID" k="gid" value={s.googleClientId} onCommit={(v) => core.settings.set({ googleClientId: v })} hint="Тип клиента в Google Cloud: «TV and Limited Input devices»." /><Field label="Client secret" k="gsec" secret value={s.googleClientSecret} onCommit={(v) => core.settings.set({ googleClientSecret: v })} /></>;
+  const fields = <><Field label="Google client ID" k="gid" value={s.googleClientId} onCommit={(v) => core.settings.set({ googleClientId: v })} hint="Тип клиента в Google Cloud: «TV and Limited Input devices»." /><Field label="Client secret" k="gsec" secret value={s.googleClientSecret} onCommit={(v) => core.settings.set({ googleClientSecret: v })} /><GoogleHelp /></>;
   if (st.state !== 'off') return (
     <div><p class={'res ' + (st.state === 'error' ? 'bad' : 'ok')}><Icon n={st.state === 'error' ? 'warn' : 'cloud'} />{st.state === 'syncing' ? 'Синхронизируем' : st.state === 'error' ? st.message || 'Синхронизация не прошла' : st.account ? 'Подключён ' + st.account : 'Google Диск подключён'}</p>
       {st.lastSync && <p class="muted">Последний обмен: {ago(st.lastSync)}</p>}
@@ -124,6 +124,31 @@ export function Google() {
       {c && sec <= 0 && <p class="muted">Код устарел, запросите новый.</p>}
       {err && <p class="res bad" role="alert"><Icon n="warn" />{err}</p>}
       {own && fields}
+    </div>
+  );
+}
+
+const GC = 'https://console.cloud.google.com';
+const GOOGLE_STEPS: Array<[string, string, string]> = [
+  ['Создайте проект', 'Например, «Home Box Lampa». Дальше везде проверяйте, что вверху выбран он.', GC + '/projectcreate'],
+  ['Включите Google Drive API', 'Кнопка Enable. Если написано API Enabled, уже включён.', GC + '/apis/library/drive.googleapis.com'],
+  ['Настройте приложение', 'Get started: название, почта, тип аудитории External.', GC + '/auth/overview'],
+  ['Добавьте доступ к данным', 'Add or remove scopes → вставьте https://www.googleapis.com/auth/drive.appdata → Update → Save.', GC + '/auth/scopes'],
+  ['Опубликуйте приложение', 'Publish app. Без этого вход сбрасывается через 7 дней. Логотип не загружайте.', GC + '/auth/audience'],
+  ['Создайте клиент', 'Create client → тип «TVs and Limited Input devices» → Create. Скопируйте Client ID и Client secret сюда.', GC + '/auth/clients'],
+];
+const GOOGLE_GUIDE = 'https://github.com/vgerya/home-box-lampa#readme';
+
+/** Step-by-step guide with direct links to Google Cloud. On TV the links can't be opened, so a QR leads to the same guide. */
+function GoogleHelp() {
+  return (
+    <div class="ghelp">
+      <p class="muted">Как получить ключи (бесплатно, около 5 минут, лучше с компьютера):</p>
+      <ol>{GOOGLE_STEPS.map(([t, d, url], i) => (
+        <li key={i}><b>{t}.</b> {d}{ui.tv ? <span class="url"> {url.replace(/^https:\/\//, '')}</span> : <> <Btn small kind="plain" icon="external" k={'gh' + i} onClick={() => core.platform.openExternal(url)}>Открыть</Btn></>}</li>
+      ))}</ol>
+      <p class="muted">Если пишет «не разрешает доступ к данным приложения»: проверьте тип клиента, шаги 2 и 4, и подождите 5 минут.</p>
+      {ui.tv && <div class="codebox"><Qr text={GOOGLE_GUIDE} /><div><p>Наведите камеру телефона, чтобы открыть эту инструкцию со ссылками</p></div></div>}
     </div>
   );
 }
