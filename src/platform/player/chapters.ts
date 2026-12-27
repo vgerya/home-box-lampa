@@ -88,11 +88,12 @@ export function chapterJump(list: Chapter[], pos: number, dir: number): number {
 const b64 = (s: string) => btoa(unescape(encodeURIComponent(s)));
 
 /**
- * TorrServer MatriX.135+ answers /ffp/<hash>/<file id> with ffprobe JSON.
- * The address is taken from the stream link built by core (…/stream/<name>?link=<hash>&index=<id>);
- * a user:pass@ in it becomes a Basic header because XHR ignores credentials in the URL.
+ * The TorrServer behind a stream link built by core (…/stream/<name>?link=<hash>&index=<id>): its address, the torrent
+ * and the file. A user:pass@ in the link becomes a Basic header because XHR ignores credentials in the URL.
+ * null for anything that is not a TorrServer stream (direct files, TV channels).
  */
-export function ffprobeRequest(item: Pick<PlayItem, 'url' | 'hash' | 'fileIndex' | 'live'>): HttpRequest | null {
+export interface TsTarget { base: string; hash: string; index: number; headers: Record<string, string> }
+export function tsTarget(item: Pick<PlayItem, 'url' | 'hash' | 'fileIndex' | 'live'>): TsTarget | null {
   if (item.live) return null;
   const m = /^(https?:\/\/)(?:([^/@]*)@)?([^/?#]+)((?:\/[^?#]*?)?)\/stream(?:\/[^?#]*)?\?([^#]*)/i.exec(item.url || '');
   if (!m) return null;
@@ -102,7 +103,13 @@ export function ffprobeRequest(item: Pick<PlayItem, 'url' | 'hash' | 'fileIndex'
   if (!hash || !/^[0-9a-f]{40}$/i.test(hash) || !(index >= 0)) return null;
   const headers: Record<string, string> = {};
   if (m[2]) { try { headers.Authorization = 'Basic ' + b64(decodeURIComponent(m[2])); } catch { /* bad escape */ } }
-  return { url: m[1] + m[3] + m[4] + '/ffp/' + hash.toLowerCase() + '/' + index, headers, timeoutMs: 30000 };
+  return { base: m[1] + m[3] + m[4], hash: hash.toLowerCase(), index, headers };
+}
+
+/** TorrServer MatriX.135+ answers /ffp/<hash>/<file id> with ffprobe JSON. */
+export function ffprobeRequest(item: Pick<PlayItem, 'url' | 'hash' | 'fileIndex' | 'live'>): HttpRequest | null {
+  const t = tsTarget(item);
+  return t ? { url: t.base + '/ffp/' + t.hash + '/' + t.index, headers: t.headers, timeoutMs: 30000 } : null;
 }
 
 export type HttpFn = (r: HttpRequest) => Promise<HttpResponse>;

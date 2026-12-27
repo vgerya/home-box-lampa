@@ -91,4 +91,26 @@ describe.skipIf(!chrome)('remote control (browser)', () => {
     expect(pos).toBe(2000);
     await p.close();
   }, 60000);
+  it('player: TorrServer loading statistics on the bar and in the panel (Info key), nothing for other sources', async () => {
+    const p = await page('ui=tv&fast=1');
+    await p.evaluate(() => { (window as any).mock.player(true); });
+    await sleep(800);
+    await key(p, 'ArrowDown'); await sleep(2600);
+    const a = await p.evaluate(() => ({ line: document.querySelector('.hbp .sline')!.textContent, segs: document.querySelectorAll('.hbp .bar .segs u').length }));
+    expect(a.line).toMatch(/^↓ [\d,]+ МБ\/с · сиды 37 · пиры 18\/52 · загружено .+ \(\d+ %\) · буфер \d+ МБ$/);
+    expect(a.segs).toBeGreaterThan(1);
+    await p.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 457, bubbles: true })));
+    await sleep(300);
+    expect(await p.evaluate(() => document.querySelector('.hbp .spanel')!.classList.contains('on'))).toBe(true);
+    await key(p, 'Escape'); // Back closes the panel first
+    expect(await p.evaluate(() => !!document.querySelector('.hbp') && !document.querySelector('.hbp .spanel')!.classList.contains('on'))).toBe(true);
+    await key(p, 'Escape'); await key(p, 'Escape');
+    await sleep(300);
+    expect(await p.evaluate(() => !document.querySelector('.hbp'))).toBe(true);
+    await p.evaluate(() => { (window as any).mock.player(true, 'https://archive.org/download/x/film.mp4'); });
+    await sleep(2600);
+    const b = await p.evaluate(() => ({ line: document.querySelector('.hbp .sline')!.textContent, btn: (document.querySelector('.hbp button[aria-label="Статистика"]') as HTMLElement).hidden }));
+    expect(b).toEqual({ line: '', btn: true });
+    await p.close();
+  }, 60000);
 });

@@ -5,7 +5,10 @@ import android.app.PictureInPictureParams;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -60,6 +63,7 @@ import org.json.JSONObject;
  * Built-in player: Media3 with software AC3/DTS audio, playlist, resume, gestures and picture-in-picture.
  * On top of PlayerView's own controls: time left and end time, parts (TorrServer chapters or ten equal parts),
  * digit keys 0-9 for 0-90 %, and arrow keys that speed up while held, with a preview before the jump.
+ * For TorrServer streams the page also sends loading statistics: a line (speed, seeds, loaded) and the loaded parts of the file.
  */
 @OptIn(markerClass = UnstableApi.class)
 public class PlayerActivity extends ComponentActivity {
@@ -91,6 +95,12 @@ public class PlayerActivity extends ComponentActivity {
     private boolean realParts;
     private long partsFor = -1; // the duration the parts were built for
     private long seekTarget = -1, seekBase;
+    // loading statistics from the page (TorrServer): shown with the controls
+    private volatile boolean controlsShown;
+    private View statsBox;
+    private TextView statsText;
+    private LoadedBar loadedBar;
+    private int statsFor = -1;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -109,6 +119,7 @@ public class PlayerActivity extends ComponentActivity {
         top = topBar(); root.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         // just above PlayerView's own time bar
         partsRow = partsRow(); FrameLayout.LayoutParams pr = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); pr.bottomMargin = dp(100); root.addView(partsRow, pr);
+        statsBox = statsBox(); FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); sp.bottomMargin = dp(150); root.addView(statsBox, sp);
         hint = new TextView(this); hint.setTextColor(Color.WHITE); hint.setTextSize(20); hint.setGravity(Gravity.CENTER); hint.setVisibility(View.GONE);
         GradientDrawable g = new GradientDrawable(); g.setColor(0xCC161618); g.setCornerRadius(dp(14)); hint.setBackground(g); hint.setPadding(dp(18), dp(10), dp(18), dp(10));
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL); hp.topMargin = dp(72); root.addView(hint, hp);
@@ -134,6 +145,7 @@ public class PlayerActivity extends ComponentActivity {
         view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) v -> {
             int shown = v == View.VISIBLE && !pip() ? View.VISIBLE : View.GONE;
             top.setVisibility(shown); partsRow.setVisibility(shown); if (shown == View.VISIBLE) updateInfo();
+            controlsShown = shown == View.VISIBLE; showStats();
         });
         session = new MediaSession.Builder(this, player).build();
         gestures();
@@ -180,6 +192,67 @@ public class PlayerActivity extends ComponentActivity {
         l.addView(button("Часть »", "Следующая часть", v -> part(1)));
         l.setVisibility(View.GONE);
         return l;
+    }
+    /** "↓ 4,2 МБ/с · сиды 37 · …" and a thin strip with the loaded parts of the file and the playing position. */
+    private View statsBox() {
+        LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setPadding(dp(20), 0, dp(20), 0);
+        statsText = new TextView(this); statsText.setTextColor(0xCCFFFFFF); statsText.setTextSize(12); statsText.setGravity(Gravity.CENTER); statsText.setMaxLines(2); statsText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        statsText.setShadowLayer(dp(3), 0, 0, 0xCC000000);
+        l.addView(statsText, new LinearLayout.LayoutParams(-1, -2));
+        loadedBar = new LoadedBar(this);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, dp(4)); bp.topMargin = dp(4); l.addView(loadedBar, bp);
+        l.setVisibility(View.GONE);
+        return l;
+    }
+    /** Loaded parts as fractions of the file, drawn like a buffered bar. */
+    static final class LoadedBar extends View {
+        private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG), seg = new Paint(Paint.ANTI_ALIAS_FLAG), head = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+        private float[] segs = new float[0];
+        private float at = -1;
+        LoadedBar(Context c) { super(c); track.setColor(0x33FFFFFF); seg.setColor(0xCCFFB648); head.setColor(Color.WHITE); }
+        void set(float[] s, float pos) { segs = s; at = pos; invalidate(); }
+        void at(float pos) { if (Math.abs(pos - at) > 0.0005f) { at = pos; invalidate(); } }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), rad = h / 2f;
+            r.set(0, 0, w, h); c.drawRoundRect(r, rad, rad, track);
+            for (int i = 0; i + 1 < segs.length; i += 2) {
+                float a = Math.max(0, Math.min(1, segs[i])) * w, b = Math.max(0, Math.min(1, segs[i + 1])) * w;
+                if (b - a < 2) b = a + 2;
+                r.set(a, 0, b, h); c.drawRect(r, seg);
+            }
+            if (at >= 0) { float x = Math.min(1, at) * w; r.set(x - 1.5f, 0, x + 1.5f, h); c.drawRect(r, head); }
+        }
+    }
+    /**
+     * The page asks every 2 s whether the controls are on screen and for which item, and reads TorrServer only then.
+     * With "line" it also delivers the statistics of that item.
+     */
+    static JSONObject stats(JSONObject a) {
+        PlayerActivity p = current;
+        JSONObject o = new JSONObject();
+        try { o.put("shown", p != null && p.controlsShown && !p.closed).put("index", p == null ? -1 : p.index); } catch (JSONException ignored) { }
+        if (p != null && a.has("line")) {
+            final int i = a.optInt("index", -1); final String line = a.optString("line");
+            JSONArray l = a.optJSONArray("segs"); final float[] segs = new float[l == null ? 0 : l.length() - l.length() % 2];
+            for (int k = 0; k < segs.length; k++) segs[k] = (float) l.optDouble(k, 0);
+            p.main.post(() -> p.setStats(i, line, segs));
+        }
+        return o;
+    }
+    private void setStats(int i, String line, float[] segs) {
+        if (closed || i != index) return;
+        statsFor = line.isEmpty() ? -1 : i;
+        statsText.setText(line);
+        loadedBar.set(segs, playedFraction());
+        loadedBar.setVisibility(segs.length > 0 ? View.VISIBLE : View.GONE);
+        showStats();
+    }
+    private float playedFraction() { long d = length(); return player == null || d <= 0 ? -1 : player.getCurrentPosition() / (float) d; }
+    private void showStats() {
+        if (statsBox == null) return;
+        boolean on = controlsShown && !pip() && statsFor == index && !live(index);
+        statsBox.setVisibility(on ? View.VISIBLE : View.GONE);
     }
     private TextView button(String text, String label, View.OnClickListener f) {
         TextView t = new TextView(this); t.setText(text); t.setContentDescription(label); t.setTextColor(Color.WHITE); t.setTextSize(text.length() == 1 ? 30 : 15); t.setGravity(Gravity.CENTER);
@@ -362,6 +435,7 @@ public class PlayerActivity extends ComponentActivity {
                 boolean done = reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION && !PlayerMath.prematureEnd(a.positionMs, durations[a.mediaItemIndex]);
                 report(a.mediaItemIndex, done && durations[a.mediaItemIndex] > 0 ? durations[a.mediaItemIndex] : a.positionMs, done);
                 index = b.mediaItemIndex; position = 0; error = null; warnedAudio = false; partsFor = -1; seekTarget = -1; main.removeCallbacks(commit); showTitle();
+                statsFor = -1; showStats();
                 if (start(index) > 0 && b.positionMs < 1000) player.seekTo(index, start(index));
             }
             @Override public void onPlaybackStateChanged(int s) {
@@ -412,6 +486,7 @@ public class PlayerActivity extends ComponentActivity {
             if (player.isPlaying() && System.currentTimeMillis() - lastReport > 10000) report(index, position, false);
             refreshParts();
             if (partsRow.getVisibility() == View.VISIBLE) updateInfo();
+            if (statsBox.getVisibility() == View.VISIBLE) loadedBar.at(playedFraction());
             main.postDelayed(this, 1000);
         }
     };
@@ -447,6 +522,7 @@ public class PlayerActivity extends ComponentActivity {
     @Override public void onPictureInPictureModeChanged(boolean on, Configuration c) {
         super.onPictureInPictureModeChanged(on, c);
         view.setUseController(!on); if (on) { view.hideController(); top.setVisibility(View.GONE); partsRow.setVisibility(View.GONE); holdEnd(); }
+        showStats();
     }
     @Override protected void onStart() { super.onStart(); if (player != null && wasPlaying) { wasPlaying = false; player.play(); } }
     @Override protected void onStop() {

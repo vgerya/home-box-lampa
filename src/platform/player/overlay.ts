@@ -1,5 +1,7 @@
 import type { HttpRequest, HttpResponse, PlayItem, PlayResult } from '../../core/types';
-import { chapterAt, chapterJump, loadChapters, resolveChapters } from './chapters';
+import { chapterAt, chapterJump, loadChapters, resolveChapters, tsTarget } from './chapters';
+import { statsLine, statsRows, statsSource } from './stats';
+import type { Seg, Stats } from './stats';
 import type { Chapter, Chapters } from './chapters';
 import type { Engine } from './engine';
 import { css } from './style';
@@ -18,7 +20,10 @@ const I: Record<string, string> = {
   ext: 'M19 19H5V5h7V3H3v18h18v-9h-2zM14 3v2h3.600l-9.800 9.800 1.400 1.400L19 6.400V10h2V3z',
   cprev: 'M18.4 7.4 17 6l-6 6 6 6 1.4-1.4-4.6-4.6zm-6 0L11 6l-6 6 6 6 1.4-1.4L7.8 12z', cnext: 'M5.6 7.4 7 6l6 6-6 6-1.4-1.4 4.6-4.6zm6 0L13 6l6 6-6 6-1.4-1.4 4.6-4.6z',
   parts: 'M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zm-4 6h2v2H3zm4 0h14v2H7z',
+  stats: 'M4 19h16v2H4zM5 10h3v7H5zm5.5-6h3v13h-3zM16 13h3v4h-3z',
 };
+/** Remote keys that open the loading statistics: Info and the yellow (C) key. */
+export const STATS_KEYS = [457, 405];
 const SVG = 'http://www.w3.org/2000/svg';
 function el<K extends keyof HTMLElementTagNameMap>(t: K, c = '', text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(t); if (c) e.className = c; if (text) e.textContent = text; return e;
@@ -31,7 +36,7 @@ export interface OverlayOptions {
   tv: boolean; plane: boolean /* video lives under the page (AVPlay) */;
   onProgress(r: PlayResult): void;
   external?(): Promise<{ id: string; name: string }[]>; onExternal?(id: string, index: number, position: number): void;
-  /** the platform's request function: chapters are read from TorrServer's ffprobe through it */
+  /** the platform's request function: chapters (ffprobe) and loading statistics are read from TorrServer through it */
   http?(r: HttpRequest): Promise<HttpResponse>;
 }
 export interface OverlayResult extends PlayResult { external?: string }
@@ -53,6 +58,8 @@ export function runPlayer(mk: (host: HTMLElement) => Engine, items: PlayItem[], 
     // lastPos is the resume point: refreshed while playback is healthy and never read back from a failed engine.
     let aspect = '', speed = 1, buffering: number | null = -1, subsOn = false, lastPos = 0, lastDur = 0;
     let chapters: Chapters = { list: [], real: false }, chapRaw: Chapter[] | null = null, chapDur = 0, hovering = false;
+    // loading statistics of a TorrServer stream: asked every 2 s, only while the controls or the panel are on screen
+    let statSrc: ReturnType<typeof statsSource> | null = null, stats: Stats | null = null, statBusy = false, statAt = 0, statPanel = false, segKey = '';
     let partMode = false; // remote: Up on the progress bar makes left/right go by parts, Down returns to ±10 s
     const hold = holdTracker();
 
@@ -61,14 +68,14 @@ export function runPlayer(mk: (host: HTMLElement) => Engine, items: PlayItem[], 
     const ui = el('div', 'ui'); root.appendChild(ui);
     const top = el('div', 'top'), ttl = el('div', 'ttl'), t1 = el('div', 't1'), t2 = el('div', 't2'), wall = el('div', 'clock');
     ttl.appendChild(t1); ttl.appendChild(t2);
-    const bot = el('div', 'bot hit'), bar = el('div', 'bar'), track = el('i'), buf = el('i', 'buf'), fill = el('i', 'fill'), marks = el('div', 'marks'), knob = el('b'), tip = el('div', 'tip');
-    [track, buf, fill, marks, knob, tip].forEach((x) => bar.appendChild(x));
+    const bot = el('div', 'bot hit'), bar = el('div', 'bar'), track = el('i'), buf = el('i', 'buf'), segs = el('div', 'segs'), fill = el('i', 'fill'), marks = el('div', 'marks'), knob = el('b'), tip = el('div', 'tip');
+    [track, buf, segs, fill, marks, knob, tip].forEach((x) => bar.appendChild(x));
     bar.setAttribute('role', 'slider'); bar.setAttribute('aria-label', 'Перемотка');
     const times = el('div', 'times'), cur = el('span'), ends = el('span', 'ends'), total = el('span'); [cur, ends, total].forEach((x) => times.appendChild(x));
-    const btns = el('div', 'btns');
-    bot.appendChild(bar); bot.appendChild(times); bot.appendChild(btns);
-    const mid = el('div', 'mid'), menu = el('div', 'menu'), err = el('div', 'err'), next = el('div', 'next hit');
-    [mid, next, menu, err].forEach((x) => root.appendChild(x));
+    const btns = el('div', 'btns'), sline = el('div', 'sline');
+    bot.appendChild(bar); bot.appendChild(times); bot.appendChild(sline); bot.appendChild(btns);
+    const spanel = el('div', 'spanel'), mid = el('div', 'mid'), menu = el('div', 'menu'), err = el('div', 'err'), next = el('div', 'next hit');
+    [spanel, mid, next, menu, err].forEach((x) => root.appendChild(x));
 
     const btn = (ic: string, label: string, fn: () => void, text = false) => {
       const b = el('button'); b.type = 'button'; b.tabIndex = -1; b.appendChild(icon(ic)); if (text) b.appendChild(el('span', '', label));
@@ -82,9 +89,10 @@ export function runPlayer(mk: (host: HTMLElement) => Engine, items: PlayItem[], 
       bCprev = btn('cprev', 'Предыдущая часть', () => part(-1)), bCnext = btn('cnext', 'Следующая часть', () => part(1)), bParts = btn('parts', 'Части', () => openMenu('parts'), true),
       bAudio = btn('audio', 'Озвучка', () => openMenu('audio'), true), bSubs = btn('subs', 'Субтитры', () => openMenu('text'), true),
       bAspect = btn('aspect', 'Формат', () => openMenu('aspect'), true), bSpeed = btn('speed', 'Скорость', () => openMenu('speed'), true),
-      bExt = btn('ext', 'Другой плеер', () => openMenu('ext'), true), bFull = btn('full', 'Во весь экран', () => engine.fullscreen && engine.fullscreen());
+      bExt = btn('ext', 'Другой плеер', () => openMenu('ext'), true), bStats = btn('stats', 'Статистика', () => setPanel(!statPanel), true), bFull = btn('full', 'Во весь экран', () => engine.fullscreen && engine.fullscreen());
     [bPrev, bCprev, bRew, bPlay, bFwd, bCnext, bNext].forEach((b) => btns.appendChild(b)); btns.appendChild(el('div', 'sp'));
-    [bParts, bAudio, bSubs, bAspect, bSpeed, bExt, bFull].forEach((b) => btns.appendChild(b));
+    [bParts, bAudio, bSubs, bAspect, bSpeed, bStats, bExt, bFull].forEach((b) => btns.appendChild(b));
+    bStats.hidden = true;
     if (!engine.speeds) bSpeed.hidden = true;
     if (!engine.fullscreen) bFull.hidden = true;
     bExt.hidden = true;
@@ -147,6 +155,7 @@ export function runPlayer(mk: (host: HTMLElement) => Engine, items: PlayItem[], 
         if (e) mid.appendChild(el('div', 'end', e));
       } else if (buffering !== null && !failed) {
         mid.appendChild(el('div', 'ring')); mid.appendChild(el('div', '', buffering >= 0 ? 'Загрузка ' + Math.round(buffering) + ' %' : 'Загрузка…'));
+        if (stats) mid.appendChild(el('div', 'end', statsLine(stats)));
       }
       mid.classList.toggle('on', !!mid.firstChild);
     }
@@ -160,6 +169,47 @@ export function runPlayer(mk: (host: HTMLElement) => Engine, items: PlayItem[], 
       bAudio.hidden = t.audio.length < 2; bSubs.hidden = !t.text.length; bAspect.hidden = !engine.aspects().length;
       if (engine.speeds) bSpeed.hidden = live();
       if (focus instanceof HTMLButtonElement && focus.hidden) setFocus(bPlay);
+    }
+
+    // ---- loading statistics ----
+    const segEls = (box: HTMLElement, l: Seg[]) => {
+      box.textContent = '';
+      l.forEach((x) => { const u = el('u'); u.style.left = x[0] * 100 + '%'; u.style.width = (x[1] - x[0]) * 100 + '%'; box.appendChild(u); });
+    };
+    function paintStats() {
+      const d = dur(), l = stats && d > 0 && !live() ? stats.segs : [];
+      const key = l.map((x) => x[0].toFixed(4) + '-' + x[1].toFixed(4)).join(',');
+      if (key !== segKey) { segKey = key; segEls(segs, l); }
+      sline.textContent = stats ? statsLine(stats) : '';
+      bStats.hidden = !statSrc;
+      if (focus === bStats && bStats.hidden) setFocus(bPlay);
+      if (!statSrc && statPanel) setPanel(false);
+      if (!statPanel) return;
+      spanel.textContent = '';
+      spanel.appendChild(el('h3', '', 'Загрузка торрента'));
+      if (!stats) { spanel.appendChild(el('p', '', 'Собираем данные…')); return; }
+      statsRows(stats).forEach((r) => { const row = el('div', 'srow'); row.appendChild(el('span', '', r[0])); row.appendChild(el('b', '', r[1])); spanel.appendChild(row); });
+      if (l.length || (stats.pieces && d > 0)) {
+        const strip = el('div', 'sstrip'), pp = el('b'); segEls(strip, l);
+        pp.style.left = pct(pos(), d) + '%'; strip.appendChild(pp);
+        spanel.appendChild(el('div', 'scap', 'Что уже в кэше (по длине файла)')); spanel.appendChild(strip);
+      }
+    }
+    function setPanel(v: boolean) {
+      if (v && !statSrc) { flash('Статистика есть только у торрентов'); return; }
+      statPanel = v; spanel.classList.toggle('on', v); bStats.classList.toggle('sel', v);
+      if (v && !statBusy && Date.now() - statAt > 1500) pollStats();
+      paintStats();
+    }
+    function pollStats() {
+      const src = statSrc; if (!src) return;
+      statBusy = true; statAt = Date.now();
+      src.next().then((s) => {
+        if (src !== statSrc || closed) return;
+        statBusy = false;
+        if (s === false) { statSrc = null; stats = null; } else if (s) stats = s;
+        paintStats(); if (buffering !== null && seekTo < 0) paintMid();
+      }, () => { if (src === statSrc) statBusy = false; });
     }
 
     // ---- actions ----
@@ -276,6 +326,8 @@ export function runPlayer(mk: (host: HTMLElement) => Engine, items: PlayItem[], 
       paint(); paintMid(); paintBtns(); poke();
       const on = <A extends unknown[]>(fn: (...a: A) => void) => (...a: A) => { if (g === gen && !closed) fn(...a); };
       chapters = { list: [], real: false }; chapRaw = null; chapDur = 0; paintMarks();
+      const target = o.http ? tsTarget(x) : null;
+      statSrc = target ? statsSource(o.http!, target) : null; stats = null; statBusy = false; statAt = 0; paintStats();
       const ask = () => {
         if (x.live || !o.http) return;
         // ffprobe makes TorrServer read the file header; a few seconds after start the pieces are already there.
@@ -297,6 +349,7 @@ export function runPlayer(mk: (host: HTMLElement) => Engine, items: PlayItem[], 
       if (closed || failed) return;
       if (playing) readPos();
       if (shown()) paint();
+      if (statSrc && !statBusy && (shown() || statPanel) && Date.now() - statAt >= 2000) pollStats();
       if (!ready || live()) return;
       const now = Date.now();
       if (playing && now - saveAt > 10000) { saveAt = now; report(); }
@@ -313,7 +366,7 @@ export function runPlayer(mk: (host: HTMLElement) => Engine, items: PlayItem[], 
       const stop = () => e.preventDefault();
       if (k === 10009 || k === 27 || k === 8 || k === 461) {
         stop(); if (e.repeat) return;
-        if (menu.classList.contains('on')) closeMenu(); else if (failed) finish(false); else if (seekTo >= 0) cancelSeek(); else if (next.classList.contains('on')) hideNext(); else if (o.tv && shown() && playing) hide(); else finish(false);
+        if (menu.classList.contains('on')) closeMenu(); else if (failed) finish(false); else if (seekTo >= 0) cancelSeek(); else if (next.classList.contains('on')) hideNext(); else if (statPanel) setPanel(false); else if (o.tv && shown() && playing) hide(); else finish(false);
         return;
       }
       if (k === 413 || k === 178) { stop(); finish(false); return; }
@@ -330,6 +383,7 @@ export function runPlayer(mk: (host: HTMLElement) => Engine, items: PlayItem[], 
         10232: () => step(-1), 10233: () => step(1), 427: () => go(1), 428: () => go(-1) /* channel up, down */, 177: () => step(-1), 176: () => step(1), 33: () => go(-1), 34: () => go(1),
       };
       if (media[k]) { stop(); media[k](); return; }
+      if (STATS_KEYS.indexOf(k) >= 0 || (!o.tv && !e.shiftKey && (e.code === 'KeyI' || e.key === 'i'))) { stop(); if (!e.repeat) setPanel(!statPanel); return; }
       const dg = digitOf(k, e.key);
       if (dg >= 0 && !e.shiftKey) { stop(); if (!e.repeat) { digit(dg); poke(); } return; }
       if (!o.tv) {

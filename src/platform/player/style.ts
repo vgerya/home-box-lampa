@@ -18,13 +18,16 @@ html.hbp-on.hbp-plane body>*:not(.hbp){visibility:hidden!important}
 .hbp .t2{margin-top:.2em;opacity:.78;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hbp .clock{margin-left:2em;opacity:.85;font-variant-numeric:tabular-nums}
 .hbp .bot{position:absolute;left:0;right:0;bottom:0;padding:6em 3.4em 2.2em;background:linear-gradient(rgba(8,8,9,0),rgba(8,8,9,.9))}
-.hbp .bar{position:relative;height:2em;cursor:pointer;outline:0}
+.hbp .bar{position:relative;display:block;height:2em;cursor:pointer;outline:0;background:none;overflow:visible}
 .hbp .bar i{position:absolute;left:0;top:50%;height:.3em;margin-top:-.15em;border-radius:.3em;background:rgba(255,255,255,.24);width:100%}
 .hbp .bar .buf{background:rgba(255,255,255,.3);width:0}
 .hbp .bar .fill{background:var(--amber,#ffb648);width:0}
 .hbp .bar b{position:absolute;top:50%;left:0;width:1em;height:1em;margin:-.5em 0 0 -.5em;border-radius:50%;background:#fff;box-shadow:0 0 0 0 rgba(242,166,59,.5);transition:box-shadow .15s}
 .hbp .bar.f b{box-shadow:0 0 0 .38em rgba(242,166,59,.55)}
 .hbp .bar.live b,.hbp .bar.live .fill,.hbp .bar.live .marks{display:none}
+.hbp .bar .segs{position:absolute;left:0;right:0;top:50%;height:.3em;margin-top:-.15em;border-radius:.3em;overflow:hidden;pointer-events:none}
+.hbp .bar .segs u,.hbp .spanel .sstrip u{position:absolute;top:0;bottom:0;min-width:2px;background:rgba(255,226,180,.72)}
+.hbp .bar.live .segs{display:none}
 .hbp .bar .marks{position:absolute;left:0;right:0;top:50%;height:0}
 .hbp .bar .marks s{position:absolute;top:0;width:.22em;height:.62em;margin:-.31em 0 0 -.11em;border-radius:.11em;background:rgba(255,255,255,.85);box-shadow:0 0 0 .06em rgba(0,0,0,.45)}
 .hbp .bar .marks.eq s{height:.3em;margin-top:-.15em;background:rgba(0,0,0,.55);box-shadow:none}
@@ -38,6 +41,20 @@ html.hbp-on.hbp-plane body>*:not(.hbp){visibility:hidden!important}
 .hbp .times span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hbp .times .ends{flex:2;text-align:center;opacity:.85}
 .hbp .times span:last-child{text-align:right}
+.hbp .sline{margin-top:.35em;font-size:.8em;opacity:.78;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hbp .sline:empty{display:none}
+.hbp .spanel{position:absolute;top:7.2em;right:3.4em;width:22em;max-width:80%;padding:1em 1.3em 1.2em;border-radius:1em;background:rgba(18,18,20,.88);font-size:.85em;font-variant-numeric:tabular-nums;display:none;pointer-events:none}
+.hbp .spanel.on{display:block}
+.hbp .spanel h3{margin:0 0 .6em;font-size:1.05em}
+.hbp .spanel p{margin:0;opacity:.75}
+.hbp .spanel .srow{display:flex;justify-content:space-between;align-items:baseline;padding:.18em 0}
+.hbp .spanel .srow span{opacity:.7;margin-right:1em;flex:none}
+.hbp .spanel .srow b{font-weight:600;text-align:right;min-width:0}
+.hbp .spanel .scap{margin-top:.7em;font-size:.85em;opacity:.6}
+.hbp .spanel .sstrip{position:relative;height:.55em;margin-top:.35em;border-radius:.3em;background:rgba(255,255,255,.14);overflow:hidden}
+.hbp .spanel .sstrip u{background:var(--amber,#ffb648);opacity:.85}
+.hbp .spanel .sstrip b{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff}
+.hbp button.sel{box-shadow:inset 0 -.18em 0 var(--amber,#ffb648)}
 .hbp .mid .part{margin-top:.35em;font-weight:600;color:var(--amber,#ffb648)}
 .hbp .mid .end{margin-top:.25em;opacity:.8}
 .hbp .err .kept{margin-top:-.8em;color:var(--amber,#ffb648)}
@@ -71,5 +88,5 @@ html.hbp-on.hbp-plane body>*:not(.hbp){visibility:hidden!important}
 .hbp .next{position:absolute;right:3.4em;bottom:11em;padding:1.1em 1.3em;border-radius:1em;background:rgba(22,22,24,.95);display:none;max-width:24em}
 .hbp .next.on{display:block}
 .hbp .next div{margin:.2em 0 .8em;font-weight:700}
-@media(max-width:700px){.hbp .times{-webkit-flex-wrap:wrap;flex-wrap:wrap}.hbp .times span{flex:1 1 40%}.hbp .times .ends{-webkit-order:3;order:3;flex-basis:100%;text-align:left;font-size:.9em}.hbp .top{padding:1.2em 1.2em 4em}.hbp .bot{padding:4em 1.2em 1em}.hbp button span{display:none}.hbp .next{right:1.2em}}
+@media(max-width:700px){.hbp .times{-webkit-flex-wrap:wrap;flex-wrap:wrap}.hbp .times span{flex:1 1 40%}.hbp .times .ends{-webkit-order:3;order:3;flex-basis:100%;text-align:left;font-size:.9em}.hbp .top{padding:1.2em 1.2em 4em}.hbp .bot{padding:4em 1.2em 1em}.hbp button span{display:none}.hbp .next{right:1.2em}.hbp .sline{white-space:normal}.hbp .spanel{top:5em;right:1.2em}}
 `;

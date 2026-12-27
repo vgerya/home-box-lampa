@@ -2,6 +2,7 @@
 import type * as T from '../src/core/types';
 import { art, face } from './mock-art';
 import type { Scene } from './mock-art';
+import { mockTorrserverHttp } from './mock-torrserver';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms * speedK));
 let speedK = 1;
@@ -126,7 +127,7 @@ export function createMockCore(o: MockOpts): T.Core & { log: string[] } {
   const okT = (info: string) => async (): Promise<T.TestResult> => { await wait(700); return { ok: true, info }; };
   const platform: T.Platform = {
     id: o.layout === 'tv' ? 'tizen' : o.layout === 'phone' ? 'android' : 'web', deviceName: o.layout === 'tv' ? 'Телевизор в гостиной' : o.layout === 'phone' ? 'Телефон' : 'MacBook',
-    http: async () => { throw new Error('mock'); }, localIps: async () => ['192.168.1.7'], players: async () => [{ id: 'internal', name: 'Встроенный' }, { id: 'vlc', name: 'VLC' }],
+    http: async (r) => { const x = await mockTorrserverHttp(r); if (x) return x; throw new Error('mock'); }, localIps: async () => ['192.168.1.7'], players: async () => [{ id: 'internal', name: 'Встроенный' }, { id: 'vlc', name: 'VLC' }],
     play: async (items, index, x) => { log.push('play ' + items[index].title + ' ' + (items[index].subtitle || '') + ' @' + (items[index].startAt || 0) + ' of ' + items.length); x.onProgress({ position: 300, duration: 3000, ended: false, index }); await wait(500); return { position: 600, duration: 3000, ended: false, index }; },
     openExternal: (u) => { log.push('open ' + u); }, onBack: () => {}, exit: () => { log.push('exit'); },
   };

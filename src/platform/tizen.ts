@@ -5,8 +5,8 @@ import { isHttp, privateIp, rtcIps, xhr, youtubeId } from './util';
 
 const W = window as any;
 // Volume, Home and the arrows work without registration.
-// Digits 0-9 jump to 0-90 % of the video in the player.
-const KEYS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward', 'MediaTrackPrevious', 'MediaTrackNext', 'ChannelUp', 'ChannelDown'];
+// Digits 0-9 jump to 0-90 % of the video in the player; Info and the yellow key show the loading statistics.
+const KEYS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward', 'MediaTrackPrevious', 'MediaTrackNext', 'ChannelUp', 'ChannelDown', 'Info', 'ColorF2Yellow'];
 
 export function tizenPlatform(): Platform {
   KEYS.forEach((k) => { try { W.tizen.tvinputdevice.registerKey(k); } catch { /* not on this remote */ } });

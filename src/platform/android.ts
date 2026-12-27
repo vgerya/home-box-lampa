@@ -1,5 +1,6 @@
 import type { HttpRequest, HttpResponse, Platform, PlayItem, PlayResult } from '../core/types';
-import { loadChapters } from './player/chapters';
+import { loadChapters, tsTarget } from './player/chapters';
+import { statsLine, statsSource } from './player/stats';
 import { abortError, netError } from './util';
 
 interface Port { postMessage(s: string): void; onmessage: ((e: { data: string }) => void) | null }
@@ -35,6 +36,37 @@ export function androidPlatform(): Platform {
     asked[i] = true; const r = run;
     loadChapters(http, it).then((l) => { if (l.length && playing && r === run) call('chapters', { index: i, list: l.map((c) => ({ start: c.start, title: c.title })) }).catch(() => {}); });
   };
+  /**
+   * Loading statistics for the native player. Every 2 s the page asks whether its controls are on screen
+   * (a bridge call, no network); only then it reads TorrServer and sends the line and the loaded parts.
+   */
+  let cur = 0, statTimer = 0;
+  const statsLoop = (items: PlayItem[]) => {
+    if (!items.some((x) => !!tsTarget(x))) return; // channels and direct files: nothing to ask
+    const r = run, srcs: Record<number, ReturnType<typeof statsSource> | false> = {};
+    const source = (i: number) => {
+      if (srcs[i] === undefined) { const t = items[i] ? tsTarget(items[i]) : null; srcs[i] = t ? statsSource(http, t) : false; }
+      return srcs[i];
+    };
+    const again = () => { if (playing && r === run) statTimer = window.setTimeout(step, 2000); };
+    function step() {
+      if (!playing || r !== run) return;
+      // the answer names the item on screen: progress reports lag behind a switch to the next episode
+      call<{ shown: boolean; index: number }>('stats', { index: -1 }).then((a) => {
+        const i = a && a.index >= 0 ? a.index : cur, src = source(i);
+        if (!a || !a.shown || !src || !playing || r !== run) return again();
+        return src.next().then((s) => {
+          if (s === false) srcs[i] = false;
+          if (!playing || r !== run) return;
+          const segs: number[] = [];
+          if (s) s.segs.forEach((x) => { segs.push(x[0], x[1]); });
+          if (s !== null) call('stats', { index: i, line: s ? statsLine(s) : '', segs }).catch(() => {});
+          again();
+        });
+      }).catch(again);
+    }
+    clearTimeout(statTimer); statTimer = window.setTimeout(step, 1500);
+  };
   const model = /Android [^;)]+;\s*([^;)]+?)(?:\s+Build\/|;|\))/.exec(navigator.userAgent);
   return {
     id: 'android', deviceName: 'Телефон' + (model && model[1].length > 1 ? ' ' + model[1] : ' Android'),
@@ -46,10 +78,11 @@ export function androidPlatform(): Platform {
       if (/^file:/i.test(items[index].url)) return Promise.reject(new Error('Android не даёт приложениям читать чужие загрузки. Смотрите эту раздачу через TorrServer.'));
       playing = true; run++; asked = {};
       const internal = (o.player || 'internal') === 'internal';
-      progress = (r) => { if (internal) chapters(items, r.index); o.onProgress(r); };
-      if (internal) chapters(items, index);
+      cur = index;
+      progress = (r) => { cur = r.index; if (internal) chapters(items, r.index); o.onProgress(r); };
+      if (internal) { chapters(items, index); statsLoop(items); }
       const list = items.map((i) => ({ url: i.url, title: i.title, subtitle: i.subtitle || '', startAt: i.startAt || 0, live: !!i.live }));
-      const end = () => { playing = false; progress = null; };
+      const end = () => { playing = false; progress = null; clearTimeout(statTimer); };
       return call<PlayResult>('play', { items: list, index, player: o.player || 'internal' }).then((r) => { end(); return r; }, (e) => { end(); throw e; });
     },
     openExternal: (url) => { call('open', { url }).catch(() => {}); },
