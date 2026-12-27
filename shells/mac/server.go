@@ -121,8 +121,18 @@ func (s *server) handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("/homebox-mac", func(w http.ResponseWriter, r *http.Request) {
 		if s.hostOK(r) {
+			w.Header().Set("X-Homebox-Build", build)
 			_, _ = io.WriteString(w, "homebox-mac")
 		}
+	})
+	// A newer build of the app asks this one to quit. Browsers always send Origin on POST, so a web page cannot do this.
+	m.HandleFunc("/homebox-handover", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || !s.hostOK(r) || r.Header.Get("Origin") != "" || s.players.active() {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = io.WriteString(w, "ok")
+		go func() { time.Sleep(100 * time.Millisecond); s.stop() }()
 	})
 	api := func(p string, h http.HandlerFunc) { m.HandleFunc("/api/"+p, s.guard(h)) }
 	api("info", handle(func(context.Context, none) (any, error) {

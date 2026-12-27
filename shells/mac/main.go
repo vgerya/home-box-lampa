@@ -41,7 +41,16 @@ func listen(from, tries int) (net.Listener, int, error) {
 			return l, p, nil
 		}
 		last = err
-		if alreadyRunning(p) {
+		if running, other := alreadyRunning(p); running {
+			// An older build is still serving this port: ask it to step aside so the new UI loads, keeping the port (and the settings saved for it).
+			if other && handover(p) {
+				for i := 0; i < 30; i++ {
+					time.Sleep(100 * time.Millisecond)
+					if l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", p)); err == nil {
+						return l, p, nil
+					}
+				}
+			}
 			return nil, p, errRunning
 		}
 	}
@@ -50,15 +59,31 @@ func listen(from, tries int) (net.Listener, int, error) {
 
 var errRunning = errors.New("already running")
 
-func alreadyRunning(port int) bool {
-	c := http.Client{Timeout: 700 * time.Millisecond, Transport: &http.Transport{Proxy: nil}}
-	r, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/homebox-mac", port))
+// build identifies this binary; package.mjs sets it so that every new build replaces a running older one.
+var build = "dev"
+
+// handover asks a running instance of another build to quit. Only the old build's own port answers it.
+func handover(port int) bool {
+	c := http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	r, err := c.Post(fmt.Sprintf("http://127.0.0.1:%d/homebox-handover", port), "text/plain", strings.NewReader(build))
 	if err != nil {
 		return false
 	}
+	r.Body.Close()
+	return r.StatusCode == 200
+}
+
+// alreadyRunning reports whether our app serves the port, and whether it is a different build.
+func alreadyRunning(port int) (bool, bool) {
+	c := http.Client{Timeout: 700 * time.Millisecond, Transport: &http.Transport{Proxy: nil}}
+	r, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/homebox-mac", port))
+	if err != nil {
+		return false, false
+	}
 	defer r.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 64))
-	return r.StatusCode == 200 && string(b) == "homebox-mac"
+	ok := r.StatusCode == 200 && string(b) == "homebox-mac"
+	return ok, ok && r.Header.Get("X-Homebox-Build") != build
 }
 
 func main() {

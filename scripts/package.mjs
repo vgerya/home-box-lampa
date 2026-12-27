@@ -56,7 +56,7 @@ function mac() {
     writeFileSync(join(app, 'Contents/PkgInfo'), 'APPL????'); cpSync(join(src, 'icon.icns'), join(res, 'icon.icns'));
     const bins = ['arm64', 'amd64'].map((a) => {
       const o = join(work, 'homebox-' + a);
-      run('go', ['build', '-trimpath', '-ldflags', '-s -w', '-o', o, '.'], { cwd: src, env: { ...process.env, CGO_ENABLED: '0', GOOS: 'darwin', GOARCH: a, GOFLAGS: '-p=2', GOPROXY: 'off' } });
+      run('go', ['build', '-trimpath', '-ldflags', `-s -w -X main.build=${version}-${Date.now()}`, '-o', o, '.'], { cwd: src, env: { ...process.env, CGO_ENABLED: '0', GOOS: 'darwin', GOARCH: a, GOFLAGS: '-p=2', GOPROXY: 'off' } });
       return o;
     });
     // On macOS lipo makes the fat binary that codesign's strict check accepts; elsewhere we write it ourselves.
@@ -82,7 +82,7 @@ function windows() {
     const png = readFileSync(join(root, 'shells/common/icon-256.png'));
     for (const [a, exe] of archs) {
       writeFileSync(syso(a), iconSyso(png, a));
-      run('go', ['build', '-trimpath', '-ldflags', '-s -w -H windowsgui', '-o', join(dir, exe), '.'], { cwd: src, env: { ...process.env, CGO_ENABLED: '0', GOOS: 'windows', GOARCH: a, GOFLAGS: '-p=2', GOPROXY: 'off' } });
+      run('go', ['build', '-trimpath', '-ldflags', `-s -w -H windowsgui -X main.build=${version}-${Date.now()}`, '-o', join(dir, exe), '.'], { cwd: src, env: { ...process.env, CGO_ENABLED: '0', GOOS: 'windows', GOARCH: a, GOFLAGS: '-p=2', GOPROXY: 'off' } });
     }
     const text = readFileSync(join(src, 'README-Windows.txt'), 'utf8').replaceAll('@VERSION@', version);
     writeFileSync(join(dir, 'README-Windows.txt'), '\ufeff' + text.replace(/\r?\n/g, '\r\n')); // BOM and CRLF for Notepad
