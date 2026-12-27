@@ -28,12 +28,13 @@ export interface ReleaseInfo { // parsed from release title
 export interface TorrentResult {
   key: string; title: string; tracker: string; size: number; seeders: number; leechers: number; date?: string;
   link: string /* magnet or .torrent url */; infoHash?: string; info: ReleaseInfo;
+  webSeed?: boolean /* served by the source over HTTP: works with 0 seeders in qBittorrent, see torrents.directPlay */;
 }
 export interface TorrentQuery { card: Card; season?: number; text?: string }
 export interface TorrentSearch { results: TorrentResult[]; errors: { source: string; message: string }[] }
 
-export interface TorrFile { index: number; path: string; name: string; size: number; season?: number; episode?: number; viewedAt?: number }
-export interface TorrStatus { hash: string; title: string; poster?: string; state: string; files: TorrFile[]; downSpeed: number; upSpeed: number; peers: number; seeds: number; preloaded: number; preloadSize: number; size: number }
+export interface TorrFile { index: number; path: string; name: string; size: number; season?: number; episode?: number; viewedAt?: number /* 1 = viewed, date unknown */; timecode?: number /* seconds, from TorrServer */ }
+export interface TorrStatus { hash: string; title: string; poster?: string; state: string; files: TorrFile[]; downSpeed: number; upSpeed: number; peers: number; seeds: number; preloaded: number; preloadSize: number; size: number; card?: Card }
 
 export type DownloadState = 'downloading' | 'paused' | 'queued' | 'checking' | 'done' | 'error';
 export interface Download { hash: string; name: string; progress: number /*0-1*/; size: number; downSpeed: number; upSpeed: number; eta?: number; seeds: number; peers: number; ratio: number; state: DownloadState; savePath?: string; card?: Card }
@@ -76,7 +77,8 @@ export interface Core {
     search(q: string): Promise<SearchResult>;
     imdbRating(imdbId: string): Promise<{ rating: number; votes?: number } | null>;
   };
-  torrents: { search(q: TorrentQuery): Promise<TorrentSearch>; test(ix: Settings['indexers'][number]): Promise<TestResult> };
+  torrents: { search(q: TorrentQuery): Promise<TorrentSearch>; test(ix: Settings['indexers'][number]): Promise<TestResult>;
+    directPlay?(r: TorrentResult, card?: Card): Promise<PlayItem[]> /* plain HTTP playback for results with webSeed (Internet Archive), no TorrServer needed */ };
   torrserver: {
     test(url?: string): Promise<TestResult>;
     add(link: string, meta: { title: string; poster?: string; card?: Card; save?: boolean }): Promise<string>; // hash
@@ -93,6 +95,7 @@ export interface Core {
     remove(hash: string, deleteFiles: boolean): Promise<void>;
     play(d: Download): Promise<string>; // returns torrserver hash: streams same torrent via TorrServer
     boost(): Promise<TestResult>; // unlimited speeds, more connections
+    localFiles?(d: Download): Promise<PlayItem[]>; // file:// items when qBittorrent runs on this very machine, else []
   };
   channels: { list(): Promise<Channel[]> };
   library: {
@@ -104,6 +107,7 @@ export interface Core {
   sync: { status(): SyncStatus; connect(onCode: (c: DeviceCode) => void, signal?: AbortSignal): Promise<void>; now(): Promise<void>; disconnect(): Promise<void> };
   discovery: { scan(onFound: (f: Found) => void, onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<Found[]> };
   pairing: { canHost(): boolean; host(): Promise<{ code: string; expiresAt: number; stop(): void }>; receive(code: string, url?: string): Promise<void> };
+  dispose?(): void; // stop timers and flush storage
 }
 export interface HttpRequest { url: string; method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number; signal?: AbortSignal }
 export interface HttpResponse { status: number; headers: Record<string, string>; text: string; finalUrl?: string }
