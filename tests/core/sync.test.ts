@@ -15,14 +15,14 @@ async function google() {
     if (r.path === '/token') {
       if (r.form.get('grant_type') === 'refresh_token') return st.revoked ? { status: 400, json: { error: 'invalid_grant' } } : { json: { access_token: 'AT', expires_in: 3599 } };
       if (++st.polls < 3) return { status: 428, json: { error: 'authorization_pending' } };
-      return { json: { access_token: 'AT', refresh_token: 'REFRESH', expires_in: 3599, scope: 'https://www.googleapis.com/auth/drive.appdata' } };
+      return { json: { access_token: 'AT', refresh_token: 'REFRESH', expires_in: 3599, scope: 'https://www.googleapis.com/auth/drive.file' } };
     }
     if (r.headers.authorization !== 'Bearer AT') return { status: 401, json: { error: { code: 401 } } };
     if (r.path === '/drive/v3/about') return { json: { user: { emailAddress: 'me@example.com' } } };
-    if (r.path === '/drive/v3/files') return r.query.get('spaces') === 'appDataFolder' ? { json: { files: Object.keys(st.files).map((id) => ({ id, version: String(st.files[id].version), createdTime: st.files[id].created })) } } : { json: { files: [] } };
+    if (r.path === '/drive/v3/files') return r.query.get('spaces') === 'drive' ? { json: { files: Object.keys(st.files).map((id) => ({ id, version: String(st.files[id].version), createdTime: st.files[id].created })) } } : { json: { files: [] } };
     if (r.path === '/upload/drive/v3/files' && r.method === 'POST') {
       const parts = r.body.split(/\r\n\r\n|\r\n--/);
-      expect(JSON.parse(parts[1])).toMatchObject({ parents: ['appDataFolder'] });
+      expect(JSON.parse(parts[1])).toMatchObject({ name: 'Home Box Lampa — синхронизация.json', mimeType: 'application/json' });
       const id = 'f' + ++st.n; st.files[id] = { body: parts[3], version: 1, created: '2026-01-01T00:00:0' + st.n + 'Z' };
       return { json: { id }, delay: 30 };
     }

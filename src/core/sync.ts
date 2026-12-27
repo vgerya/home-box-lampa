@@ -6,8 +6,9 @@ import { CoreError, abortError, arr, errorText, form, isObj, num, sleep, stable,
 
 const OAUTH = 'https://oauth2.googleapis.com';
 const DRIVE = 'https://www.googleapis.com';
-const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
-const FILE = 'homebox-sync.json';
+// drive.appdata is refused for the device sign-in (invalid_scope), so the app keeps one file it created itself in My Drive
+const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const FILE = 'Home Box Lampa — синхронизация.json';
 const NAME = 'Google Диск';
 const RECONNECT = 'Доступ к Google Диску закончился или отозван. Подключите его заново в настройках';
 
@@ -57,7 +58,7 @@ export function createSync(deps: SyncDeps) {
     if (code === 'invalid_client' || code === 'unauthorized_client') return new CoreError('Google не принял Client ID или Client Secret. Нужен клиент типа «Телевизоры и устройства с ограниченным вводом»', 'config');
     if (code === 'access_denied') return new CoreError('Вы не разрешили доступ. Если Google пишет, что приложение не проверено, добавьте свой адрес в тестовые пользователи или опубликуйте приложение', 'denied');
     if (code === 'expired_token') return new CoreError('Код устарел. Запросите новый', 'expired');
-    if (code === 'invalid_scope') return new CoreError('Google не разрешает этому клиенту доступ к данным приложения на Диске', 'config');
+    if (code === 'invalid_scope') return new CoreError('Google не разрешает этому клиенту доступ к файлам приложения на Диске. Проверьте, что тип клиента «TV and Limited Input devices»', 'config');
     if (code === 'admin_policy_enforced' || code === 'org_internal') return new CoreError('Администратор вашего аккаунта Google запретил такой доступ', 'denied');
     if (code === 'rate_limit_exceeded') return new CoreError('Google просит подождать: слишком много запросов кода', 'busy');
     return new CoreError('Google не выдал доступ. Попробуйте ещё раз', 'auth');
@@ -100,7 +101,7 @@ export function createSync(deps: SyncDeps) {
 
   interface Remote { id: string; version: string }
   async function files(): Promise<Remote[]> {
-    const q = form({ spaces: 'appDataFolder', q: `name='${FILE}' and trashed=false`, fields: 'files(id,version,createdTime)', orderBy: 'createdTime', pageSize: 20 });
+    const q = form({ spaces: 'drive', q: `name='${FILE}' and trashed=false`, fields: 'files(id,version,createdTime)', orderBy: 'createdTime', pageSize: 20 });
     return arr(parseJson(await drive('GET', '/drive/v3/files?' + q), NAME).files)
       .map((f) => ({ id: str(f.id), version: str(f.version), c: str(f.createdTime) })).filter((f) => f.id)
       .sort((a, b) => (a.c === b.c ? (a.id < b.id ? -1 : 1) : a.c < b.c ? -1 : 1)); // every device picks the same main file
@@ -139,7 +140,7 @@ export function createSync(deps: SyncDeps) {
     if (!list.length) {
       const b = 'homebox' + Date.now().toString(36) + Math.random().toString(36).slice(2);
       await drive('POST', '/upload/drive/v3/files?uploadType=multipart&fields=id',
-        `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: FILE, parents: ['appDataFolder'], mimeType: 'application/json' })}\r\n`
+        `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: FILE, mimeType: 'application/json', description: 'Избранное, история и настройки Home Box Lampa. Не удаляйте и не переименовывайте.' })}\r\n`
         + `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${body}\r\n--${b}--\r\n`, 'multipart/related; boundary=' + b);
       return false; // look again: another device could have created its own file at the same moment
     }
@@ -223,7 +224,7 @@ export function createSync(deps: SyncDeps) {
         if (signal && signal.aborted) throw abortError();
         const t = json(r);
         if (isOk(r) && t.access_token) {
-          if (t.scope && str(t.scope).split(' ').indexOf(SCOPE) < 0) throw new CoreError('Google не дал доступ к данным приложения на Диске. Повторите и отметьте это разрешение', 'denied');
+          if (t.scope && str(t.scope).split(' ').indexOf(SCOPE) < 0) throw new CoreError('Google не дал доступ к файлам приложения на Диске. Повторите и отметьте это разрешение', 'denied');
           if (!t.refresh_token) throw oauthError('');
           access = { token: str(t.access_token), until: Date.now() + (num(t.expires_in) || 3600) * 1000 - 60000 };
           google = { refreshToken: str(t.refresh_token) };

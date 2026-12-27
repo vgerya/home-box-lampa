@@ -189,7 +189,7 @@ curl -s https://raw.githubusercontent.com/YouROK/TorrServer/master/installTorrSe
 6. Скопируйте **Client ID** и **Client secret** сразу и сохраните в надёжном месте.
 7. В приложении: Настройки → Google Диск → «Свои ключи Google» → вставьте оба → «Подключить». Откройте показанный адрес и введите код.
 
-Приложение просит только [доступ к своей скрытой папке](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) (`drive.appdata`). Остальные файлы на Диске оно не видит.
+Приложение просит только [доступ к файлам, которые создало само](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) (`drive.file`). Это один файл «Home Box Lampa — синхронизация.json» в «Моём диске»; остальные файлы приложение не видит. Скрытую папку (`drive.appdata`) Google для входа по коду не разрешает.
 
 ### Ключ OMDb (по желанию)
 

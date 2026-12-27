@@ -133,7 +133,7 @@ const GOOGLE_STEPS: Array<[string, string, string]> = [
   ['Создайте проект', 'Например, «Home Box Lampa». Дальше везде проверяйте, что вверху выбран он.', GC + '/projectcreate'],
   ['Включите Google Drive API', 'Кнопка Enable. Если написано API Enabled, уже включён.', GC + '/apis/library/drive.googleapis.com'],
   ['Настройте приложение', 'Get started: название, почта, тип аудитории External.', GC + '/auth/overview'],
-  ['Добавьте доступ к данным', 'Add or remove scopes → вставьте https://www.googleapis.com/auth/drive.appdata → Update → Save.', GC + '/auth/scopes'],
+  ['Добавьте доступ к данным', 'Add or remove scopes → вставьте https://www.googleapis.com/auth/drive.file → Update → Save.', GC + '/auth/scopes'],
   ['Опубликуйте приложение', 'Publish app. Без этого вход сбрасывается через 7 дней. Логотип не загружайте.', GC + '/auth/audience'],
   ['Создайте клиент', 'Create client → тип «TVs and Limited Input devices» → Create. Скопируйте Client ID и Client secret сюда.', GC + '/auth/clients'],
 ];

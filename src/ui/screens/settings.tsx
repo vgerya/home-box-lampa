@@ -162,7 +162,7 @@ function Playlists() {
     <Block title="Добавить плейлист" text="Ссылка на M3U от провайдера или с вашего сервера. Приложение не содержит собственных каналов."><Field label="Ссылка" mode="url" k="plu" value={url} onInput={setUrl} onCommit={setUrl} placeholder="https://" /><Field label="Название" k="pln" value={name} onInput={setName} onCommit={setName} /><div class="acts"><Btn kind="primary" icon="plus" k="pla" onClick={add}>Добавить</Btn></div></Block>
   </>;
 }
-const Sync = () => <Block title="Google Диск" text="Избранное, история, места остановки и настройки будут одинаковыми на всех устройствах. Данные лежат в скрытой папке приложения на вашем Диске, другие файлы ему не видны. Туда же попадают адреса, API-ключи и пароли подключённых служб, чтобы не вводить их заново."><Google /></Block>;
+const Sync = () => <Block title="Google Диск" text="Избранное, история, места остановки и настройки будут одинаковыми на всех устройствах. Данные лежат в одном файле «Home Box Lampa — синхронизация» на вашем Диске. Приложение видит только файлы, которые создало само. Туда же попадают адреса, API-ключи и пароли подключённых служб, чтобы не вводить их заново."><Google /></Block>;
 function Transfer() {
   const exp = () => {
     const a = document.createElement('a'), u = URL.createObjectURL(new Blob([core.settings.exportJson()], { type: 'application/json' }));

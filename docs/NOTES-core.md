@@ -20,7 +20,7 @@
 - Without a TMDB key: Cinemeta, English texts, no person pages.
 
 ## Sync
-- Scope `drive.appdata`, one file `homebox-sync.json`. Per-item last-write-wins with tombstones (kept 180 days), settings per key. Drive has no conditional writes, so core checks the version before writing, reads back afterwards and repeats; every device keeps full state, so a lost write is repaired at its next sync.
+- Scope `drive.file` (Google refuses `drive.appdata` for the device flow), one file `Home Box Lampa — синхронизация.json` in My Drive. Per-item last-write-wins with tombstones (kept 180 days), settings per key. Drive has no conditional writes, so core checks the version before writing, reads back afterwards and repeats; every device keeps full state, so a lost write is repaired at its next sync.
 - API keys and service passwords **are** in that file (the user's private app data). The Google refresh token never is: it stays in local storage and goes to another device only through pairing (plain HTTP inside the LAN, protected by the one-time code).
 - Not synced: `player`, `syncEnabled`, addresses on localhost. If an indexer has a localhost URL, the whole indexer list stays local; discovery therefore returns LAN addresses.
 - The Google client must be of type "TVs and Limited Input devices", with Drive API enabled. While the consent screen is in "Testing", Google expires refresh tokens after 7 days: publish the app.
