@@ -57,9 +57,12 @@ function mac() {
     const bins = ['arm64', 'amd64'].map((a) => {
       const o = join(work, 'homebox-' + a);
       run('go', ['build', '-trimpath', '-ldflags', '-s -w', '-o', o, '.'], { cwd: src, env: { ...process.env, CGO_ENABLED: '0', GOOS: 'darwin', GOARCH: a, GOFLAGS: '-p=2', GOPROXY: 'off' } });
-      return readFileSync(o);
+      return o;
     });
-    writeFileSync(join(mk, 'homebox'), universal(bins)); chmodSync(join(mk, 'homebox'), 0o755);
+    // On macOS lipo makes the fat binary that codesign's strict check accepts; elsewhere we write it ourselves.
+    if (process.platform === 'darwin') run('lipo', ['-create', '-output', join(mk, 'homebox'), ...bins]);
+    else writeFileSync(join(mk, 'homebox'), universal(bins.map((b) => readFileSync(b))));
+    chmodSync(join(mk, 'homebox'), 0o755);
     sign(app);
     const f = join(out, 'HomeBoxLampa-Mac.zip'); zip(join(work, 'mac'), f);
     rmSync(join(out, 'Home Box Lampa.app'), { recursive: true, force: true }); cpSync(app, join(out, 'Home Box Lampa.app'), { recursive: true });
