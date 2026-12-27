@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
+    branches: [release]   # push main to the release branch to publish a release
 
 permissions:
   contents: write
