@@ -122,7 +122,7 @@ function Sources() {
       <section class="block ix" key={x.id}>
         <div class="ix-h"><h2>{x.name || KINDS[x.kind]}</h2><Toggle on={x.enabled} label={x.name} k={'on' + x.id} onChange={(v) => upd(x.id, { enabled: v })} /></div>
         {(x.kind === 'jackett' || x.kind === 'prowlarr') && <><Field label="Адрес" mode="url" k={'u' + x.id} placeholder={x.kind === 'jackett' ? 'http://192.168.1.10:9117' : 'http://192.168.1.10:9696'} value={x.url} onCommit={(v) => upd(x.id, { url: v })} />
-          <Field label="API-ключ" secret k={'key' + x.id} value={x.apiKey} onCommit={(v) => upd(x.id, { apiKey: v })} hint={x.apiKey ? undefined : x.kind === 'jackett' ? 'Скопируйте с главной страницы Jackett, справа вверху.' : 'В Prowlarr: Settings, General, API Key.'} /></>}
+          <Field label="API-ключ" secret k={'key' + x.id} value={x.apiKey} onCommit={(v) => upd(x.id, { apiKey: v })} hint={x.apiKey ? undefined : x.kind === 'jackett' ? 'Скопируйте с главной страницы Jackett, справа вверху. Если сервер работает без ключа, оставьте пустым.' : 'В Prowlarr: Settings, General, API Key.'} /></>}
         {x.kind === 'torrserver' && <p class="muted">Использует поиск вашего TorrServer. Его нужно включить в настройках TorrServer.</p>}
         <div class="acts"><TestBtn k={'t' + x.id} run={() => core.torrents.test(x)} />{x.kind !== 'archive' && <Btn small icon="trash" k={'d' + x.id} onClick={() => confirm('Удалить источник?', x.name || KINDS[x.kind], [{ label: 'Удалить', kind: 'danger', run: () => save({ indexers: core.settings.get().indexers.filter((y) => y.id !== x.id) }) }])}>Удалить</Btn>}</div>
       </section>))}

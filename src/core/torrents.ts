@@ -291,7 +291,14 @@ export function createTorrents(http: Http, settings: () => Settings, englishTitl
     async test(ix): Promise<TestResult> {
       try {
         if (ix.kind === 'jackett') {
-          if (!ix.apiKey) throw new CoreError('Укажите API-ключ: он показан вверху страницы Jackett', 'config');
+          if (!ix.apiKey && !/\/results\/torznab/i.test(ix.url)) { // servers that need no key: try a real search instead of the admin-only indexer list
+            const res = await http({ url: `${jackettBase(ix)}/api/v2.0/indexers/all/results?${form({ apikey: '', Query: 'test' })}`, timeoutMs: 15000 }, 'Jackett');
+            if (res.status === 401 || res.status === 403) throw new CoreError('Этот сервер требует API-ключ: он показан вверху страницы Jackett', 'config');
+            check(res.status, 'Jackett');
+            const j = parseJson(res, 'Jackett');
+            if (!Array.isArray(j.Results) && !Array.isArray(j.results)) throw new CoreError('По этому адресу отвечает не Jackett', 'format');
+            return { ok: true, info: 'Сервер отвечает без API-ключа' };
+          }
           const own = /\/results\/torznab/i.test(ix.url);
           const base = own ? point(ix).base.replace(/\/api$/i, '') : `${jackettBase(ix)}/api/v2.0/indexers/all/results/torznab`;
           const res = await http({ url: `${base}/api?${form({ apikey: ix.apiKey, t: own ? 'caps' : 'indexers', configured: 'true' })}`, timeoutMs: 15000 }, 'Jackett');
