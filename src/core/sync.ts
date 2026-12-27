@@ -203,7 +203,11 @@ export function createSync(deps: SyncDeps) {
       const c = client();
       const res = await oauth('/device/code', { client_id: c.client_id, scope: SCOPE }, signal);
       const j = json(res);
-      if (!isOk(res) || !j.device_code) throw oauthError(codeOf(j));
+      if (!isOk(res) || !j.device_code) {
+        const e = oauthError(codeOf(j)), d = str(j && j.error_description) || (codeOf(j) ? '' : 'HTTP ' + res.status);
+        if (d || codeOf(j)) e.message += ` (Google: ${[codeOf(j), d].filter(Boolean).join(', ')})`;
+        throw e;
+      }
       const expiresAt = Date.now() + (num(j.expires_in) || 1800) * 1000;
       onCode({ userCode: str(j.user_code), verificationUrl: str(j.verification_url || j.verification_uri) || 'https://www.google.com/device', expiresAt });
       let interval = (j.interval === undefined ? 5 : num(j.interval)) * 1000;
