@@ -139,16 +139,29 @@ const GOOGLE_STEPS: Array<[string, string, string]> = [
 ];
 const GOOGLE_GUIDE = 'https://github.com/vgerya/home-box-lampa#readme';
 
-/** Step-by-step guide with direct links to Google Cloud. On TV the links can't be opened, so a QR leads to the same guide. */
-function GoogleHelp() {
+/** Numbered steps with a direct link each. On TV links can't be opened, so the address is shown and a QR leads to the README guide. */
+export function KeyHelp({ intro, steps, tail, k }: { intro: string; steps: Array<[string, string, string]>; tail?: string; k: string }) {
   return (
     <div class="ghelp">
-      <p class="muted">Как получить ключи (бесплатно, около 5 минут, лучше с компьютера):</p>
-      <ol>{GOOGLE_STEPS.map(([t, d, url], i) => (
-        <li key={i}><b>{t}.</b> {d}{ui.tv ? <span class="url"> {url.replace(/^https:\/\//, '')}</span> : <> <Btn small kind="plain" icon="external" k={'gh' + i} onClick={() => core.platform.openExternal(url)}>Открыть</Btn></>}</li>
+      <p class="muted">{intro}</p>
+      <ol>{steps.map(([t, d, url], i) => (
+        <li key={i}><b>{t}.</b> {d}{ui.tv ? <span class="url"> {url.replace(/^https:\/\//, '')}</span> : <> <Btn small kind="plain" icon="external" k={k + i} onClick={() => core.platform.openExternal(url)}>Открыть</Btn></>}</li>
       ))}</ol>
-      <p class="muted">Если пишет «не разрешает доступ к данным приложения»: проверьте тип клиента, шаги 2 и 4, и подождите 5 минут.</p>
-      {ui.tv && <div class="codebox"><Qr text={GOOGLE_GUIDE} /><div><p>Наведите камеру телефона, чтобы открыть эту инструкцию со ссылками</p></div></div>}
+      {tail && <p class="muted">{tail}</p>}
+      {ui.tv && <div class="codebox"><Qr text={GOOGLE_GUIDE} /><div><p>Наведите камеру телефона, чтобы открыть инструкцию со ссылками</p></div></div>}
     </div>
   );
 }
+function GoogleHelp() {
+  return <KeyHelp k="gh" intro="Как получить ключи (бесплатно, около 5 минут, лучше с компьютера):" steps={GOOGLE_STEPS} tail="Если пишет «не разрешает доступ к данным приложения»: проверьте тип клиента, шаги 2 и 4, и подождите 5 минут." />;
+}
+export const TMDB_STEPS: Array<[string, string, string]> = [
+  ['Зарегистрируйтесь на TMDB', 'И подтвердите почту по ссылке из письма, иначе ключ не заработает.', 'https://www.themoviedb.org/signup'],
+  ['Запросите ключ', 'Settings → API → Request an API Key → Developer. Название: Home Box Lampa, тип: Personal, описание: личное некоммерческое приложение.', 'https://www.themoviedb.org/settings/api'],
+  ['Скопируйте API Key', 'Короткий ключ со страницы API. Подойдёт и длинный Read Access Token.', 'https://www.themoviedb.org/settings/api'],
+];
+export const OMDB_STEPS: Array<[string, string, string]> = [
+  ['Закажите бесплатный ключ', 'Тариф FREE (1000 запросов в день), укажите почту.', 'https://www.omdbapi.com/apikey.aspx'],
+  ['Активируйте ключ', 'В письме от OMDb будет ключ и ссылка активации. Нажмите её, иначе ключ не заработает.', 'https://mail.google.com'],
+  ['Вставьте ключ сюда', 'Без ключа рейтинг IMDb всё равно показывается, но не для всех фильмов.', 'https://www.omdbapi.com'],
+];
