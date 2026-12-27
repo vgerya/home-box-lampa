@@ -1,8 +1,12 @@
 # Хоум Бокс Лампа
 
+> Приложение в разработке: идёт тестирование, готовых сборок для установки пока нет.
+
 Фильмы, сериалы, каналы и торренты на телевизоре Samsung, телефоне Android и Mac. Своего сервера у приложения нет: каждое устройство само обращается к вашему TorrServer, поиску торрентов и qBittorrent. Избранное, история и место остановки передаются через ваш Google Диск.
 
 ## Что лежит в `dist-out`
+
+Эта папка появляется после сборки, в репозитории её нет.
 
 | Файл | Куда |
 |---|---|
@@ -123,32 +127,58 @@ curl -s https://raw.githubusercontent.com/YouROK/TorrServer/master/installTorrSe
 
 Если qBittorrent стоит на этом же Mac, готовые файлы открываются с диска. Подходят видео из домашней папки и с внешних дисков.
 
-### Ключ TMDB (бесплатно, советуем)
+## Как получить ключи
 
-Без него каталог работает, но **на английском и без страниц актёров и режиссёров**.
+| Ключ | Зачем | Обязателен |
+|---|---|---|
+| TMDB | каталог на русском, страницы актёров и режиссёров | нет, но без него каталог на английском |
+| Google Диск | общие избранное, история и место остановки на всех устройствах | нет |
+| OMDb | рейтинг IMDb напрямую | нет, без него рейтинг берётся из Cinemeta |
 
-1. Зарегистрируйтесь на [themoviedb.org](https://www.themoviedb.org/signup).
-2. [Настройки → API](https://www.themoviedb.org/settings/api) → запросите ключ для личного использования.
-3. Скопируйте «API Key» в настройки приложения.
+Ключи вводятся один раз на Mac и переходят на телевизор и телефон по коду из 6 цифр. **Не публикуйте их**: ни в репозитории, ни в чатах, ни на скриншотах.
+
+### Ключ TMDB
+
+Делайте на компьютере: форма TMDB плохо работает на телефоне.
+
+1. Зарегистрируйтесь на [themoviedb.org](https://www.themoviedb.org/signup) и **подтвердите почту** по ссылке из письма. Иначе ключ будет давать ошибку 401.
+2. Откройте [Settings → API](https://www.themoviedb.org/settings/api) и нажмите ссылку в разделе Request an API Key.
+3. Выберите **Developer** (некоммерческое использование) и примите условия.
+4. Заполните форму. Название: `Home Box Lampa`. Описание: `Personal non-commercial app for browsing movies and TV shows at home`.
+5. Скопируйте **API Key** в настройки приложения. Длинный API Read Access Token тоже подойдёт.
+
+### Ключ Google Диска
+
+1. Откройте [Google Cloud Console](https://console.cloud.google.com), войдите в тот аккаунт, на чьём Диске хранить данные, и создайте проект, например `Home Box Lampa`.
+2. Откройте [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) и нажмите **Enable**. Проверьте вверху, что выбран ваш проект.
+3. Откройте [Google Auth Platform](https://console.cloud.google.com/auth/overview) → **Get started**. Укажите название и свою почту.
+4. На шаге **Audience** выберите **External** и закончите создание. Режим Personal (Quick setup for personal use) не подходит: в нём нет ключей для телевизоров, а переключить его потом нельзя.
+   Затем откройте [Audience](https://console.cloud.google.com/auth/audience) и нажмите **Publish app**, чтобы статус стал «In production». В статусе «Testing» вход [сбрасывается через 7 дней](https://support.google.com/cloud/answer/15549945).
+5. Откройте [Clients](https://console.cloud.google.com/auth/clients) → **Create client** → тип **TVs and Limited Input devices**. С другим типом вход не сработает.
+6. Скопируйте **Client ID** и **Client secret** сразу и сохраните в надёжном месте.
+7. В приложении: Настройки → Google Диск → «Свои ключи Google» → вставьте оба → «Подключить». Откройте показанный адрес и введите код.
+
+Приложение просит только [доступ к своей скрытой папке](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) (`drive.appdata`). Остальные файлы на Диске оно не видит.
+
+### Ключ OMDb (по желанию)
+
+Запросите бесплатный ключ на [omdbapi.com](https://www.omdbapi.com/apikey.aspx) и активируйте его по ссылке из письма.
 
 ---
 
 ## Синхронизация через Google Диск
 
-Настраивается один раз, на Mac. Остальные устройства получают доступ по коду из 6 цифр.
-
-1. Откройте [Google Cloud Console](https://console.cloud.google.com) и создайте проект с любым названием.
-2. APIs & Services → Library → **Google Drive API** → Enable.
-3. Google Auth Platform → Get started: название, ваша почта, Audience → **External**.
-4. **Audience → Publish app**, чтобы статус стал «In production». В статусе «Testing» Google [отключает доступ через 7 дней](https://developers.google.com/identity/protocols/oauth2#expiration), и входить придётся каждую неделю. Приложение просит только [нечувствительный доступ](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) к своей скрытой папке (`drive.appdata`).
-5. Clients → Create client → тип **TVs and Limited Input devices**. С другим типом вход не сработает.
-6. Client ID и Client secret вставьте в настройках приложения, раздел Google Диск, «Свои ключи Google» → «Подключить». Откройте показанный адрес и введите код.
+Настраивается один раз на Mac, ключ получают по инструкции выше. Остальные устройства подключаются по коду из 6 цифр.
 
 Что важно знать:
 
 - На Диск попадают избранное, история, места остановки и настройки, **включая пароли и API-ключи ваших служб**. Они лежат в скрытой папке приложения на вашем Диске. Защитите аккаунт Google двухфакторным входом.
 - Ключ входа в Google на Диск не попадает. Другому устройству он передаётся только при подключении по коду. Передача идёт по домашней сети без шифрования, поэтому не делайте этого в чужом Wi-Fi.
 - Не синхронизируются выбор плеера и адреса вида `127.0.0.1`.
+
+## Данные о фильмах
+
+Данные и изображения: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Если что-то не работает
 

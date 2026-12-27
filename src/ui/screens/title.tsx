@@ -42,7 +42,7 @@ export function Title({ mref, card }: { mref: MediaRef; card?: Card }) {
     <Screen cls="details">
       <Backdrop card={c} />
       <div class="d-top">
-        {!ui.tv && <Btn cls="d-back" kind="plain" icon="back" label="Назад" onClick={() => router.back()} />}
+        {!ui.tv && <Btn cls="d-back" kind="plain" icon="back" k="back" label="Назад" onClick={() => router.back()} />}
         <div class="d-poster"><Img src={c.poster} fallback={<b>{c.title}</b>} /></div>
         <div class="d-info">
           <div class="d-name">

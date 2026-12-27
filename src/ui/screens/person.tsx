@@ -18,7 +18,7 @@ export function PersonScreen({ person }: { person: PersonRef }) {
   return (
     <Screen cls="pscreen">
       <div class="p-top">
-        {!ui.tv && <Btn kind="plain" icon="back" label="Назад" onClick={() => router.back()} />}
+        {!ui.tv && <Btn kind="plain" icon="back" k="back" label="Назад" onClick={() => router.back()} />}
         <div class="p-photo"><Img src={(p && p.photo) || person.photo} fallback={<Icon n="person" />} /></div>
         <div class="p-info">
           <h1 class="title title-l">{(p && p.name) || person.name}</h1>

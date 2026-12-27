@@ -127,7 +127,7 @@ export function move(dir: Dir, repeat = false): boolean {
     else {
       next = pick(from, dir, all(sc), cur);
       if (!next && group && group.dataset[dir]) { const g = sc!.querySelector(group.dataset[dir]!); next = g && (g.querySelector<HTMLElement>('[data-current]') || all(g)[0]); }
-      if (!next) for (const b of bars) if (b.dataset.bar === dir) next = next || pick(from, dir, all(b), cur);
+      if (!next) for (const b of bars) if (b.dataset.bar === dir) next = next || b.querySelector<HTMLElement>('[data-current]') || all(b)[0] || null;
     }
     if (next) {
       const g = next.closest<HTMLElement>('[data-group]');
@@ -163,7 +163,7 @@ export function ensureFocus(force = false): boolean {
     let bd = 1e9;
     all(sc).forEach((e) => { const r = e.getBoundingClientRect(); const d = Math.abs(r.top - m.rect.top) * 2 + Math.abs(r.left - m.rect.left); if (r.width && d < bd) { bd = d; t = e; } });
   }
-  if (!t) t = all(sc).filter(visible)[0] || null;
+  if (!t) t = all(sc).filter((e) => visible(e) && (force || e.dataset.k !== 'back'))[0] || null; // a lone Back button waits for the content
   if (!t && force && !modals.length) { const b = document.querySelector('[data-bar]'); t = b && (b.querySelector<HTMLElement>('[data-current]') || all(b)[0]); }
   if (!t) return false;
   focusEl(t, kb || always, true);

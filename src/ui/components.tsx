@@ -66,7 +66,7 @@ export function Near({ children, cls, eager }: { children: () => ComponentChildr
   const [near, set] = useState(!!eager);
   useEffect(() => {
     const el = ref.current!;
-    const io = new IntersectionObserver((es) => { const v = es[es.length - 1].isIntersecting; if (v || !el.contains(document.activeElement)) set(v); },
+    const io = new IntersectionObserver((es) => { if (!el.offsetParent) return; const v = es[es.length - 1].isIntersecting; if (v || !el.contains(document.activeElement)) set(v); },
       { root: el.closest('[data-scroll="y"]'), rootMargin: '110% 0px' });
     io.observe(el);
     return () => io.disconnect();
@@ -241,6 +241,6 @@ export function Screen({ children, cls }: { children: ComponentChildren; cls?: s
   return <main class={cx('screen', cls)} data-screen={active ? 'active' : 'bg'} data-scroll="y" hidden={!active}>{children}</main>;
 }
 export function Head({ title, sub, children }: { title: string; sub?: ComponentChildren; children?: ComponentChildren }) {
-  return <header class="head">{router.depth() > 1 && !ui.tv && <Btn kind="plain" icon="back" label="Назад" onClick={() => router.back()} />}<div class="head-t"><h1>{title}</h1>{sub && <p>{sub}</p>}</div>{children}</header>;
+  return <header class="head">{router.depth() > 1 && !ui.tv && <Btn kind="plain" icon="back" k="back" label="Назад" onClick={() => router.back()} />}<div class="head-t"><h1>{title}</h1>{sub && <p>{sub}</p>}</div>{children}</header>;
 }
 export type { JSX };
