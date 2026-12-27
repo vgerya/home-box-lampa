@@ -24,8 +24,23 @@ html.hbp-on.hbp-plane body>*:not(.hbp){visibility:hidden!important}
 .hbp .bar .fill{background:var(--amber,#ffb648);width:0}
 .hbp .bar b{position:absolute;top:50%;left:0;width:1em;height:1em;margin:-.5em 0 0 -.5em;border-radius:50%;background:#fff;box-shadow:0 0 0 0 rgba(242,166,59,.5);transition:box-shadow .15s}
 .hbp .bar.f b{box-shadow:0 0 0 .38em rgba(242,166,59,.55)}
-.hbp .bar.live b,.hbp .bar.live .fill{display:none}
-.hbp .times{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums;opacity:.92}
+.hbp .bar.live b,.hbp .bar.live .fill,.hbp .bar.live .marks{display:none}
+.hbp .bar .marks{position:absolute;left:0;right:0;top:50%;height:0}
+.hbp .bar .marks s{position:absolute;top:0;width:.22em;height:.62em;margin:-.31em 0 0 -.11em;border-radius:.11em;background:rgba(255,255,255,.85);box-shadow:0 0 0 .06em rgba(0,0,0,.45)}
+.hbp .bar .marks.eq s{height:.3em;margin-top:-.15em;background:rgba(0,0,0,.55);box-shadow:none}
+.hbp .bar.seek .fill{opacity:.55}
+.hbp .bar.pm .marks s{background:var(--amber,#ffb648);height:.9em;margin-top:-.45em;box-shadow:0 0 0 .06em rgba(0,0,0,.6)}
+.hbp .bar.pm b{box-shadow:0 0 0 .38em rgba(242,166,59,.35)}
+.hbp .bar.seek b{box-shadow:0 0 0 .38em rgba(242,166,59,.55)}
+.hbp .bar .tip{position:absolute;bottom:2.1em;left:0;padding:.3em .7em;border-radius:.5em;background:rgba(18,18,20,.94);white-space:nowrap;font-variant-numeric:tabular-nums;-webkit-transform:translateX(-50%);transform:translateX(-50%);opacity:0;transition:opacity .12s;pointer-events:none}
+.hbp .bar .tip.on{opacity:1}
+.hbp .times{display:flex;justify-content:space-between;align-items:baseline;font-variant-numeric:tabular-nums;opacity:.92}
+.hbp .times span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hbp .times .ends{flex:2;text-align:center;opacity:.85}
+.hbp .times span:last-child{text-align:right}
+.hbp .mid .part{margin-top:.35em;font-weight:600;color:var(--amber,#ffb648)}
+.hbp .mid .end{margin-top:.25em;opacity:.8}
+.hbp .err .kept{margin-top:-.8em;color:var(--amber,#ffb648)}
 .hbp .btns{display:flex;align-items:center;margin-top:.8em}
 .hbp .sp{flex:1}
 .hbp button{font:inherit;color:#fff;background:rgba(255,255,255,.1);border:0;border-radius:.7em;height:2.7em;min-width:2.7em;padding:0 .85em;margin-right:.5em;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;outline:0;transition:background .15s,color .15s,transform .15s}
@@ -56,5 +71,5 @@ html.hbp-on.hbp-plane body>*:not(.hbp){visibility:hidden!important}
 .hbp .next{position:absolute;right:3.4em;bottom:11em;padding:1.1em 1.3em;border-radius:1em;background:rgba(22,22,24,.95);display:none;max-width:24em}
 .hbp .next.on{display:block}
 .hbp .next div{margin:.2em 0 .8em;font-weight:700}
-@media(max-width:700px){.hbp .top{padding:1.2em 1.2em 4em}.hbp .bot{padding:4em 1.2em 1em}.hbp button span{display:none}.hbp .next{right:1.2em}}
+@media(max-width:700px){.hbp .times{-webkit-flex-wrap:wrap;flex-wrap:wrap}.hbp .times span{flex:1 1 40%}.hbp .times .ends{-webkit-order:3;order:3;flex-basis:100%;text-align:left;font-size:.9em}.hbp .top{padding:1.2em 1.2em 4em}.hbp .bot{padding:4em 1.2em 1em}.hbp button span{display:none}.hbp .next{right:1.2em}}
 `;

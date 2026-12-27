@@ -13,9 +13,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Rational;
 import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -48,18 +50,24 @@ import androidx.media3.session.MediaSession;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Built-in player: Media3 with software AC3/DTS audio, playlist, resume, gestures and picture-in-picture. */
+/**
+ * Built-in player: Media3 with software AC3/DTS audio, playlist, resume, gestures and picture-in-picture.
+ * On top of PlayerView's own controls: time left and end time, parts (TorrServer chapters or ten equal parts),
+ * digit keys 0-9 for 0-90 %, and arrow keys that speed up while held, with a preview before the jump.
+ */
 @OptIn(markerClass = UnstableApi.class)
 public class PlayerActivity extends ComponentActivity {
     interface Listener { void progress(JSONObject r); void closed(JSONObject r); }
     static JSONArray items;
     static int startIndex;
     static Listener listener;
+    private static PlayerActivity current;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private JSONArray list;
@@ -67,8 +75,8 @@ public class PlayerActivity extends ComponentActivity {
     private ExoPlayer player;
     private MediaSession session;
     private PlayerView view;
-    private TextView title, hint;
-    private View top;
+    private TextView title, info, hint;
+    private View top, partsRow;
     private long[] durations;
     private int index;
     private long position;
@@ -76,12 +84,21 @@ public class PlayerActivity extends ComponentActivity {
     private String error;
     private int resize;
     private long lastReport;
+    // parts of the current item: chapters sent by the page, else ten equal parts
+    private JSONArray[] chapterData;
+    private long[] parts = new long[0];
+    private String[] partNames = new String[0];
+    private boolean realParts;
+    private long partsFor = -1; // the duration the parts were built for
+    private long seekTarget = -1, seekBase;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         list = items; out = listener; index = startIndex;
         if (list == null || out == null) { finish(); return; } // the system restarted us without the app
         durations = new long[list.length()];
+        chapterData = new JSONArray[list.length()];
+        current = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 28) getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -90,6 +107,8 @@ public class PlayerActivity extends ComponentActivity {
         view = new PlayerView(this);
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
         top = topBar(); root.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        // just above PlayerView's own time bar
+        partsRow = partsRow(); FrameLayout.LayoutParams pr = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); pr.bottomMargin = dp(100); root.addView(partsRow, pr);
         hint = new TextView(this); hint.setTextColor(Color.WHITE); hint.setTextSize(20); hint.setGravity(Gravity.CENTER); hint.setVisibility(View.GONE);
         GradientDrawable g = new GradientDrawable(); g.setColor(0xCC161618); g.setCornerRadius(dp(14)); hint.setBackground(g); hint.setPadding(dp(18), dp(10), dp(18), dp(10));
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL); hp.topMargin = dp(72); root.addView(hint, hp);
@@ -112,7 +131,10 @@ public class PlayerActivity extends ComponentActivity {
         view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         view.setShowSubtitleButton(true);
         view.setControllerShowTimeoutMs(3500);
-        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) v -> top.setVisibility(v == View.VISIBLE && !pip() ? View.VISIBLE : View.GONE));
+        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) v -> {
+            int shown = v == View.VISIBLE && !pip() ? View.VISIBLE : View.GONE;
+            top.setVisibility(shown); partsRow.setVisibility(shown); if (shown == View.VISIBLE) updateInfo();
+        });
         session = new MediaSession.Builder(this, player).build();
         gestures();
         List<MediaItem> m = new ArrayList<>();
@@ -148,6 +170,17 @@ public class PlayerActivity extends ComponentActivity {
         if (Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) l.addView(button("Окно", "Картинка в картинке", v -> enterPip()));
         return l;
     }
+    /** « Часть · "Глава 3 · Осталось 42 мин · закончится в 23:15" · Часть »; a tap on the text lists all parts. */
+    private View partsRow() {
+        LinearLayout l = new LinearLayout(this); l.setGravity(Gravity.CENTER_VERTICAL); l.setPadding(dp(8), 0, dp(8), 0);
+        l.addView(button("« Часть", "Предыдущая часть", v -> part(-1)));
+        info = new TextView(this); info.setTextColor(0xE6FFFFFF); info.setTextSize(14); info.setGravity(Gravity.CENTER); info.setMaxLines(2); info.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.setMinHeight(dp(48)); info.setContentDescription("Список частей"); info.setOnClickListener(v -> partsList());
+        l.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        l.addView(button("Часть »", "Следующая часть", v -> part(1)));
+        l.setVisibility(View.GONE);
+        return l;
+    }
     private TextView button(String text, String label, View.OnClickListener f) {
         TextView t = new TextView(this); t.setText(text); t.setContentDescription(label); t.setTextColor(Color.WHITE); t.setTextSize(text.length() == 1 ? 30 : 15); t.setGravity(Gravity.CENTER);
         t.setMinWidth(dp(48)); t.setMinHeight(dp(48)); t.setPadding(dp(12), 0, dp(12), 0); t.setOnClickListener(f); return t;
@@ -159,6 +192,121 @@ public class PlayerActivity extends ComponentActivity {
     private final Runnable hide = () -> hint.setVisibility(View.GONE);
     private void flash(String s) { hint.setText(s); hint.setVisibility(View.VISIBLE); main.removeCallbacks(hide); main.postDelayed(hide, 900); }
 
+    // ---- time left, parts and previewed seeking ----
+
+    /** The page sends real chapters (from TorrServer's ffprobe) for an item once it has them. */
+    static void chapters(int i, JSONArray l) { PlayerActivity p = current; if (p != null) p.main.post(() -> p.setChapters(i, l)); }
+    private void setChapters(int i, JSONArray l) {
+        if (closed || chapterData == null || i < 0 || i >= chapterData.length) return;
+        chapterData[i] = l;
+        if (i == index) partsFor = -1;
+    }
+    private long length() { long d = player == null ? 0 : player.getDuration(); return d > 0 ? d : 0; }
+    private void refreshParts() {
+        long d = length();
+        if (d <= 0 || live(index) || d == partsFor) return;
+        partsFor = d;
+        JSONArray l = chapterData[index];
+        if (l != null && l.length() >= 2) {
+            parts = new long[l.length()]; partNames = new String[l.length()];
+            for (int k = 0; k < l.length(); k++) { JSONObject o = l.optJSONObject(k); parts[k] = o == null ? 0 : (long) (o.optDouble("start", 0) * 1000); partNames[k] = o == null ? "" : o.optString("title"); }
+            realParts = true;
+        } else {
+            parts = PlayerMath.equalParts(d, 10); partNames = new String[parts.length];
+            for (int k = 0; k < parts.length; k++) partNames[k] = "Часть " + (k + 1) + " из " + parts.length;
+            realParts = false;
+        }
+        // Marks on the time bar only for real chapters: equal parts would look like ad breaks.
+        long[] marks = realParts ? Arrays.copyOfRange(parts, 1, parts.length) : new long[0];
+        view.setExtraAdGroupMarkers(marks, new boolean[marks.length]);
+    }
+    private String partName(long t) { int i = PlayerMath.chapterAt(parts, t); return i >= 0 && i < partNames.length ? partNames[i] : ""; }
+    private float speed() { return player == null ? 1 : player.getPlaybackParameters().speed; }
+    /** "Глава 3 · Осталось 42 мин · закончится в 23:15" above the time bar. */
+    private void updateInfo() {
+        if (player == null || info == null) return;
+        if (live(index)) { info.setText("Прямой эфир"); return; }
+        long p = player.getCurrentPosition();
+        String e = PlayerMath.endLine(p, length(), speed(), System.currentTimeMillis()), n = realParts ? partName(p) : "";
+        info.setText(n.isEmpty() ? e : e.isEmpty() ? n : n + " · " + e);
+    }
+    private boolean seekable() { return player != null && !live(index) && player.isCurrentMediaItemSeekable() && length() > 0; }
+    /** Shows where a jump lands and makes it only when the input stops, so held keys and repeated presses add up. */
+    private void preview(long t, long delay) {
+        refreshParts();
+        if (seekTarget < 0) seekBase = player.getCurrentPosition();
+        long d = length();
+        seekTarget = PlayerMath.clamp(t, d);
+        long delta = seekTarget - seekBase;
+        String n = partName(seekTarget), e = PlayerMath.endLine(seekTarget, d, speed(), System.currentTimeMillis());
+        hint.setText(PlayerMath.clock(seekTarget) + "   " + (delta >= 0 ? "+" : "−") + PlayerMath.clock(Math.abs(delta)) + (n.isEmpty() ? "" : "\n" + n) + (e.isEmpty() ? "" : "\n" + e));
+        hint.setVisibility(View.VISIBLE);
+        main.removeCallbacks(hide); main.removeCallbacks(commit); main.postDelayed(commit, delay);
+    }
+    private final Runnable commit = () -> {
+        if (seekTarget >= 0 && player != null && !closed) { long t = seekTarget; seekTarget = -1; position = t; player.seekTo(t); }
+        seekTarget = -1; main.removeCallbacks(hide); main.postDelayed(hide, 700);
+    };
+    private void partsList() {
+        if (!seekable()) return;
+        refreshParts();
+        if (parts.length == 0) return;
+        String[] rows = new String[parts.length];
+        for (int k = 0; k < parts.length; k++) rows[k] = PlayerMath.clock(parts[k]) + "   " + partNames[k];
+        int now = PlayerMath.chapterAt(parts, player.getCurrentPosition());
+        new AlertDialog.Builder(this).setTitle(realParts ? "Главы" : "Части")
+            .setSingleChoiceItems(rows, now, (d, w) -> { d.dismiss(); if (player != null && w >= 0 && w < parts.length) { main.removeCallbacks(commit); seekTarget = -1; position = parts[w]; player.seekTo(parts[w]); flash(partNames[w]); } })
+            .setNegativeButton("Закрыть", null).show();
+    }
+    // Long press on the left or right third: seeks while the finger stays down, faster and faster; the jump happens on release.
+    private int holdDir;
+    private long holdStart;
+    private final Runnable holdTick = new Runnable() {
+        @Override public void run() {
+            if (holdDir == 0 || player == null || closed) return;
+            long step = PlayerMath.seekStepMs(SystemClock.uptimeMillis() - holdStart, 10000);
+            preview((seekTarget >= 0 ? seekTarget : player.getCurrentPosition()) + holdDir * step, 60000);
+            main.postDelayed(this, 250);
+        }
+    };
+    private void holdSeek(int dir) { if (!seekable()) return; holdDir = dir; holdStart = SystemClock.uptimeMillis(); main.removeCallbacks(holdTick); main.post(holdTick); }
+    private void holdEnd() { if (holdDir == 0) return; holdDir = 0; main.removeCallbacks(holdTick); main.removeCallbacks(commit); commit.run(); }
+    private void part(int dir) {
+        if (!seekable()) return;
+        refreshParts();
+        long t = PlayerMath.chapterJump(parts, seekTarget >= 0 ? seekTarget : player.getCurrentPosition(), dir);
+        if (t < 0) { flash("Это последняя часть"); return; }
+        preview(t, 700);
+    }
+    /** Remote and keyboard: 0-9 jump to 0-90 %; left/right with hidden controls seek 10 s and faster while held. */
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (player != null && !closed && !pip()) {
+            int k = e.getKeyCode(), dg = PlayerMath.digitOf(k);
+            boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+            if (dg >= 0 && seekable()) {
+                if (down && e.getRepeatCount() == 0) { long t = PlayerMath.digitTarget(dg, length()); if (t >= 0) preview(t, 700); }
+                return true;
+            }
+            if ((k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) && seekable() && !view.isControllerFullyVisible()) {
+                if (down) {
+                    int dir = k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1;
+                    long step = PlayerMath.seekStepMs(e.getEventTime() - e.getDownTime(), 10000);
+                    preview((seekTarget >= 0 ? seekTarget : player.getCurrentPosition()) + dir * step, 650);
+                }
+                return true;
+            }
+            if ((k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) && seekTarget >= 0) {
+                if (down) { main.removeCallbacks(commit); commit.run(); }
+                return true;
+            }
+            if ((k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) && seekTarget >= 0) {
+                if (down) { main.removeCallbacks(commit); seekTarget = -1; hint.setVisibility(View.GONE); }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
     /** Double tap: left/right third seeks 10 s and adds up, middle pauses. Vertical drag: brightness on the left, volume on the right. */
     private void gestures() {
         final AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -166,6 +314,10 @@ public class PlayerActivity extends ComponentActivity {
         GestureDetector d = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             int sum; long last; int mode; float base;
             @Override public boolean onDown(MotionEvent e) { mode = 0; return true; }
+            @Override public void onLongPress(MotionEvent e) {
+                float x = e.getX() / view.getWidth();
+                if (x < 0.35f) holdSeek(-1); else if (x > 0.65f) holdSeek(1);
+            }
             @Override public boolean onSingleTapConfirmed(MotionEvent e) { if (view.isControllerFullyVisible()) view.hideController(); else view.showController(); return true; }
             @Override public boolean onDoubleTap(MotionEvent e) {
                 float x = e.getX() / view.getWidth();
@@ -192,7 +344,13 @@ public class PlayerActivity extends ComponentActivity {
                 return true;
             }
         });
-        view.setOnTouchListener((v, e) -> { d.onTouchEvent(e); if (e.getAction() == MotionEvent.ACTION_UP) v.performClick(); return true; });
+        view.setOnTouchListener((v, e) -> {
+            d.onTouchEvent(e);
+            int act = e.getActionMasked();
+            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) holdEnd();
+            if (act == MotionEvent.ACTION_UP) v.performClick();
+            return true;
+        });
         view.setControllerHideOnTouch(false);
     }
 
@@ -200,14 +358,17 @@ public class PlayerActivity extends ComponentActivity {
         return new Player.Listener() {
             @Override public void onPositionDiscontinuity(Player.PositionInfo a, Player.PositionInfo b, int reason) {
                 if (a.mediaItemIndex == b.mediaItemIndex) return;
-                boolean done = reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION;
+                // a broken stream can also "end" early: then the place is kept instead of marking the episode watched
+                boolean done = reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION && !PlayerMath.prematureEnd(a.positionMs, durations[a.mediaItemIndex]);
                 report(a.mediaItemIndex, done && durations[a.mediaItemIndex] > 0 ? durations[a.mediaItemIndex] : a.positionMs, done);
-                index = b.mediaItemIndex; position = 0; error = null; warnedAudio = false; showTitle();
+                index = b.mediaItemIndex; position = 0; error = null; warnedAudio = false; partsFor = -1; seekTarget = -1; main.removeCallbacks(commit); showTitle();
                 if (start(index) > 0 && b.positionMs < 1000) player.seekTo(index, start(index));
             }
             @Override public void onPlaybackStateChanged(int s) {
                 if (s != Player.STATE_ENDED) return;
                 if (live(index)) { fail("Трансляция прервалась."); return; }
+                snap();
+                if (PlayerMath.prematureEnd(position, durations[index])) { fail("Видео оборвалось на " + PlayerMath.clock(position) + " из " + PlayerMath.clock(durations[index]) + ". Место сохранено: «Повторить» продолжит с него."); return; }
                 ended = true; if (durations[index] > 0) position = durations[index]; close();
             }
             @Override public void onVideoSizeChanged(VideoSize s) { pipParams(); }
@@ -233,7 +394,8 @@ public class PlayerActivity extends ComponentActivity {
         if (isFinishing() || closed) return;
         error = text; snap(); player.pause();
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Не получилось воспроизвести").setMessage(text).setCancelable(false)
-            .setPositiveButton("Повторить", (d, w) -> { error = null; player.prepare(); player.play(); }).setNegativeButton("Закрыть", (d, w) -> { error = null; close(); }); // already shown here
+            .setPositiveButton("Повторить", (d, w) -> { error = null; long at = position; player.prepare(); if (at > 0) player.seekTo(index, at); player.play(); })
+            .setNegativeButton("Закрыть", (d, w) -> { error = null; close(); }); // already shown here; Retry goes back to the saved place, not wherever the error left the player
         if (player.hasNextMediaItem()) b.setNeutralButton("Следующая", (d, w) -> { error = null; player.seekToNextMediaItem(); player.prepare(); player.play(); });
         b.show();
     }
@@ -248,6 +410,8 @@ public class PlayerActivity extends ComponentActivity {
         @Override public void run() {
             snap();
             if (player.isPlaying() && System.currentTimeMillis() - lastReport > 10000) report(index, position, false);
+            refreshParts();
+            if (partsRow.getVisibility() == View.VISIBLE) updateInfo();
             main.postDelayed(this, 1000);
         }
     };
@@ -263,7 +427,7 @@ public class PlayerActivity extends ComponentActivity {
         if (closed) return;
         snap(); report(index, position, ended); closed = true;
         out.closed(result(index, position, ended));
-        listener = null; items = null;
+        listener = null; items = null; if (current == this) current = null;
         finish();
     }
 
@@ -282,7 +446,7 @@ public class PlayerActivity extends ComponentActivity {
     @Override protected void onUserLeaveHint() { super.onUserLeaveHint(); if (Build.VERSION.SDK_INT >= 26 && Build.VERSION.SDK_INT < 31 && player != null && player.isPlaying()) enterPip(); }
     @Override public void onPictureInPictureModeChanged(boolean on, Configuration c) {
         super.onPictureInPictureModeChanged(on, c);
-        view.setUseController(!on); if (on) { view.hideController(); top.setVisibility(View.GONE); }
+        view.setUseController(!on); if (on) { view.hideController(); top.setVisibility(View.GONE); partsRow.setVisibility(View.GONE); holdEnd(); }
     }
     @Override protected void onStart() { super.onStart(); if (player != null && wasPlaying) { wasPlaying = false; player.play(); } }
     @Override protected void onStop() {
@@ -293,6 +457,7 @@ public class PlayerActivity extends ComponentActivity {
     }
     @Override protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
+        if (current == this) current = null;
         if (player != null) { if (!closed) close(); view.setPlayer(null); session.release(); player.release(); player = null; }
         super.onDestroy();
     }

@@ -1,21 +1,23 @@
-import type { Platform } from '../core/types';
+import type { HttpRequest, Platform } from '../core/types';
 import { avplayEngine } from './player/avplay';
 import { runPlayer } from './player/overlay';
 import { isHttp, privateIp, rtcIps, xhr, youtubeId } from './util';
 
 const W = window as any;
 // Volume, Home and the arrows work without registration.
-const KEYS = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward', 'MediaTrackPrevious', 'MediaTrackNext', 'ChannelUp', 'ChannelDown'];
+// Digits 0-9 jump to 0-90 % of the video in the player.
+const KEYS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward', 'MediaTrackPrevious', 'MediaTrackNext', 'ChannelUp', 'ChannelDown'];
 
 export function tizenPlatform(): Platform {
   KEYS.forEach((k) => { try { W.tizen.tvinputdevice.registerKey(k); } catch { /* not on this remote */ } });
   let model = ''; try { model = W.webapis.productinfo.getRealModel() || W.webapis.productinfo.getModel(); } catch { /* privilege or old firmware */ }
   let backCb: (() => boolean) | null = null;
+  const http = (r: HttpRequest) => xhr(r, true); // cookies (qBittorrent session) are kept by the TV web engine itself
   const exit = () => { try { W.tizen.application.getCurrentApplication().exit(); } catch { /* emulator */ } };
   window.addEventListener('keydown', (e) => { if (e.keyCode === 10009 && backCb && !e.repeat && !/^(INPUT|TEXTAREA)$/.test((e.target as HTMLElement).tagName)) { if (!backCb()) exit(); } });
   return {
     id: 'tizen', deviceName: 'Телевизор Samsung' + (model ? ' ' + model : ''),
-    http: (r) => xhr(r, true), // cookies (qBittorrent session) are kept by the TV web engine itself
+    http,
     localIps: () => {
       try { const ip = W.webapis.network.getIp(); if (ip && privateIp(ip)) return Promise.resolve([ip]); } catch { /* fall through */ }
       return new Promise((ok) => {
@@ -28,7 +30,7 @@ export function tizenPlatform(): Platform {
       });
     },
     players: () => Promise.resolve([{ id: 'internal', name: 'Плеер телевизора' }]),
-    play: (items, index, o) => runPlayer(avplayEngine, items, index, { tv: true, plane: true, onProgress: o.onProgress }),
+    play: (items, index, o) => runPlayer(avplayEngine, items, index, { tv: true, plane: true, onProgress: o.onProgress, http }),
     openExternal(url) {
       if (!isHttp(url)) return;
       const T = W.tizen, yt = youtubeId(url), VIEW = 'http://tizen.org/appcontrol/operation/view';

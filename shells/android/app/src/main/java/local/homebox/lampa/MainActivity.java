@@ -173,6 +173,7 @@ public class MainActivity extends ComponentActivity {
                 case "ips": new Thread(() -> answer(n, ips(), null)).start(); break;
                 case "players": answer(id, players(), null); break;
                 case "play": play(id, a); break;
+                case "chapters": PlayerActivity.chapters(a.optInt("index", -1), a.optJSONArray("list")); answer(id, true, null); break;
                 case "open": answer(id, openUrl(a.getString("url")), null); break;
                 case "exit": finishAndRemoveTask(); break;
                 default: answer(id, null, "Неизвестная команда");
