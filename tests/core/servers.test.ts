@@ -162,6 +162,7 @@ it('addresses and hashes', () => {
   const b = (s: string) => { const e = endpoint(s, 8090); return e && e.base; };
   expect(['192.168.1.5', 'nas', 'http://192.168.1.5/', 'https://ts.example.com', 'http://ts.example.com', 'ts.local:80/x/', ' 10.0.0.2:9000 ', '', 'ftp://x'].map(b))
     .toEqual(['http://192.168.1.5:8090', 'http://nas:8090', 'http://192.168.1.5:8090', 'https://ts.example.com', 'http://ts.example.com', 'http://ts.local/x', 'http://10.0.0.2:9000', null, null]);
+  expect(['jac-red.ru', 'nuc.home.box', 'spawn.pp.ua:59117', 'box.lan/x'].map(b)).toEqual(['http://jac-red.ru', 'http://nuc.home.box:8090', 'http://spawn.pp.ua:59117', 'http://box.lan:8090/x']);
   expect(endpoint('http://u:p%40@h:1', 1)).toEqual({ base: 'http://h:1', user: 'u', pass: 'p@' });
   expect(normHash('MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U')).toBe(Buffer.from('abcdefghijklmnopqrst').toString('hex'));
 });

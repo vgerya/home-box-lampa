@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Card, TorrentResult } from '../../core/types';
-import { Btn, Empty, Fail, Head, Pick, Screen } from '../components';
+import { Btn, Empty, Fail, Head, Pick, PickMany, Screen } from '../components';
 import { Icon, Lamp } from '../icons';
 import { setLight } from '../light';
 import { needTorrserver, playDirect, sendDownload } from '../play';
@@ -32,7 +32,7 @@ export function Torrents({ card, season: s0, episode, mode = 'watch' }: { card: 
     return Object.keys(n).sort((a, b) => n[b] - n[a]);
   }, [res]);
   const { best, rest } = useMemo(() => {
-    const f = res.filter((r) => (!season || !r.info.seasons.length || r.info.seasons.indexOf(+season) >= 0) && (!qual || r.info.quality === qual) && (!voice || r.info.voices.indexOf(voice) >= 0));
+    const f = res.filter((r) => (!season || !r.info.seasons.length || r.info.seasons.indexOf(+season) >= 0) && (!qual || qual.split(',').indexOf(r.info.quality || '') >= 0) && (!voice || r.info.voices.indexOf(voice) >= 0));
     const by = (a: TorrentResult, b: TorrentResult) => (sort === 'size' ? b.size - a.size : sort === 'date' ? +new Date(b.date || 0) - +new Date(a.date || 0) : alive(b) - alive(a));
     f.sort((a, b) => (episode != null ? +hasEpisode(b.info, +season || undefined, episode) - +hasEpisode(a.info, +season || undefined, episode) : 0) || by(a, b));
     const p = (r: TorrentResult) => prefers(r, set.preferQuality, set.preferVoice);
@@ -45,7 +45,7 @@ export function Torrents({ card, season: s0, episode, mode = 'watch' }: { card: 
       <Head title={mode === 'download' ? 'Что скачать' : 'Торренты'} sub={<>{card.title}{card.year ? `, ${card.year}` : ''}{episode != null && `, серия ${episode}`}</>}>{mode !== 'download' && <ServerSwitch />}</Head>
       {(res.length > 0 || (q.data && season)) && <div class="filters" data-group data-mem data-scroll="x">
         {card.type === 'tv' && <Pick title="Сезон" value={season} onPick={setSeason} opts={[{ v: '', label: 'Все' }].concat(seasons.map((x) => ({ v: String(x), label: String(x) })))} />}
-        <Pick title="Качество" value={qual} onPick={setQual} opts={[{ v: '', label: 'Любое' }].concat(['2160p', '1080p', '720p', '480p'].filter((x) => x === qual || res.some((r) => r.info.quality === x)).map((x) => ({ v: x, label: Q_LABEL[x] })))} />
+        <PickMany title="Качество" value={qual} onPick={setQual} opts={[{ v: '', label: 'Любое' }].concat(['2160p', '1080p', '720p', '480p'].filter((x) => qual.split(',').indexOf(x) >= 0 || res.some((r) => r.info.quality === x)).map((x) => ({ v: x, label: Q_LABEL[x] })))} />
         <Pick title="Озвучка" value={voice} onPick={setVoice} opts={[{ v: '', label: 'Любая' }].concat(voices.map((x) => ({ v: x, label: x })))} />
         <Pick title="Сначала" value={sort} def="seeds" onPick={setSort} opts={[{ v: 'seeds', label: 'Больше раздающих' }, { v: 'size', label: 'Больше размер' }, { v: 'date', label: 'Новые' }]} />
         <Btn kind="plain" icon="refresh" label="Искать заново" onClick={q.reload} />

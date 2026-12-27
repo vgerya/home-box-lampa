@@ -133,10 +133,11 @@ export function endpoint(raw: string, defaultPort: number): Endpoint | null {
   let u: URL;
   try { u = new URL(s); } catch { return null; }
   if (!u.hostname) return null;
-  const local = isIp(u.hostname) || u.hostname === 'localhost' || u.hostname.indexOf('.') < 0;
+  // LAN names get the service's default port; a public domain typed without a port is a normal web server
+  const local = isIp(u.hostname) || u.hostname === 'localhost' || u.hostname.indexOf('.') < 0 || /\.(local|lan|home|box|internal|localdomain|home\.arpa)$/i.test(u.hostname);
   // "host:80" is an explicit port that URL drops, so look at the source text too
   const explicit = /^https?:\/\/(?:[^/@]*@)?(?:\[[^\]]*\]|[^/:]+):\d+/i.test(s);
-  if (!u.port && !explicit && u.protocol === 'http:' && (!hadScheme || local)) u.port = String(defaultPort);
+  if (!u.port && !explicit && u.protocol === 'http:' && local) u.port = String(defaultPort);
   const dec = (x: string) => { try { return decodeURIComponent(x); } catch { return x; } };
   return {
     base: u.protocol + '//' + u.host + u.pathname.replace(/\/+$/, ''),

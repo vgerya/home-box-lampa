@@ -179,6 +179,35 @@ export function pickOne(title: string, opts: Opt[], value: string, onPick: (v: s
     </Modal>
   ));
 }
+/** Several values at once; value is a comma-separated list, '' means any. Each press applies at once. */
+export function pickMany(title: string, opts: Opt[], value: string, onPick: (v: string) => void) {
+  dialog((close) => <ManySheet title={title} opts={opts} value={value} onPick={onPick} close={close} />);
+}
+function ManySheet({ title, opts, value, onPick, close }: { title: string; opts: Opt[]; value: string; onPick: (v: string) => void; close: () => void }) {
+  const [sel, setSel] = useState(value ? value.split(',') : []);
+  const toggle = (v: string) => {
+    const next = !v ? [] : sel.indexOf(v) >= 0 ? sel.filter((x) => x !== v) : sel.concat(v);
+    const ordered = opts.map((o) => o.v).filter((x) => x && next.indexOf(x) >= 0);
+    setSel(ordered); onPick(ordered.join(','));
+  };
+  const on = (v: string) => (v ? sel.indexOf(v) >= 0 : !sel.length);
+  return (
+    <Modal onClose={close} label={title} cls="sheet">
+      <h2>{title}</h2>
+      <p class="muted">Можно выбрать несколько</p>
+      <div class="opts" role="listbox" aria-multiselectable="true">
+        {opts.map((o, i) => <button type="button" key={o.v} role="option" aria-selected={on(o.v)} data-f data-af={i === 0 ? '' : undefined} class={cx('opt', on(o.v) && 'on')}
+          onClick={() => toggle(o.v)}><span>{o.label}{o.note && <small>{o.note}</small>}</span>{on(o.v) && <Icon n="check" />}</button>)}
+      </div>
+      <div class="acts"><Btn kind="primary" onClick={close}>Готово</Btn></div>
+    </Modal>
+  );
+}
+export function PickMany({ title, opts, value, onPick, k }: { title: string; opts: Opt[]; value: string; onPick: (v: string) => void; k?: string }) {
+  const sel = value ? value.split(',') : [];
+  const label = !sel.length ? (opts[0] ? opts[0].label : '—') : opts.filter((o) => o.v && sel.indexOf(o.v) >= 0).map((o) => o.label).join(', ') || value;
+  return <button type="button" class={cx('pick', sel.length > 0 && 'on')} data-f data-k={k || 'pick' + title} aria-haspopup="listbox" onClick={() => pickMany(title, opts, value, onPick)}><small>{title}</small><b>{label}</b><Icon n="down" /></button>;
+}
 export function Pick({ title, opts, value, onPick, k, def = '' }: { title: string; opts: Opt[]; value: string; onPick: (v: string) => void; k?: string; def?: string }) {
   const cur = opts.filter((o) => o.v === value)[0];
   return <button type="button" class={cx('pick', value !== def && 'on')} data-f data-k={k || 'pick' + title} aria-haspopup="listbox" onClick={() => pickOne(title, opts, value, onPick)}><small>{title}</small><b>{cur ? cur.label : value || '—'}</b><Icon n="down" /></button>;
