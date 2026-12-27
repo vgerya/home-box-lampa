@@ -6,7 +6,7 @@
 <ellipse cx="512" cy="640" rx="430" ry="370" fill="url(#glow)"/>
 <g transform="translate(224 146) scale(9)">
 <path d="M32 0v16" stroke="#b8ae9c" stroke-width="3" stroke-linecap="round"/>
-<path fill="url(#box)" fill-rule="evenodd" d="M11 40h42v34a4 4 0 0 1-4 4H15a4 4 0 0 1-4-4zM26 48v21l17-10z"/>
+<path fill="url(#box)" fill-rule="evenodd" d="M24 40h16c0 3 2 5 5 8a19 19 0 1 1-26 0c3-3 5-5 5-8zM26 52v19l16-9.5z"/>
 <path d="M32 15c13 3 23 13 29 26H3C9 28 19 18 32 15z" fill="#f2a63b"/>
 <path d="M32 15C22 21 18 31 18 41H3C9 28 19 18 32 15z" fill="#ffc766"/>
 </g>

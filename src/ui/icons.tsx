@@ -24,13 +24,13 @@ export function Icon({ n, fill }: { n: IconName; fill?: boolean }) {
   );
 }
 
-/** Logo: a pendant shade that is also the roof of a house; its light is a screen with a play mark cut out. */
+/** Logo: a pendant shade that is also the roof of a house; its light is a bulb with a play mark cut out. */
 export function Lamp({ lit = 1, cls }: { lit?: number; cls?: string }) {
   return (
     <svg class={'lamp ' + (cls || '')} viewBox="0 0 64 80" aria-hidden="true">
       <path d="M32 0v15" stroke="#8C8578" stroke-width="2.600" />
       <path d="M28 13h8v5h-8z" fill="#D8CFBF" />
-      <path class="lamp-light" style={{ opacity: 0.12 + lit * 0.88 }} fill="#FFE8BD" fill-rule="evenodd" d="M11 40h42v33a5 5 0 01-5 5H16a5 5 0 01-5-5zM26 48.500v21l17.500-10.500z" />
+      <path class="lamp-light" style={{ opacity: 0.12 + lit * 0.88 }} fill="#FFE8BD" fill-rule="evenodd" d="M24 40h16c0 3 2 5 5 8a19 19 0 1 1-26 0c3-3 5-5 5-8zM26 52v19l16-9.5z" />
       <path d="M32 17c13 3 23 11 29 23.500H3C9 28 19 20 32 17z" fill="#F2A63B" />
       <path d="M32 17c-7.500 4-12 12.500-13.500 23.500H3C9 28 19 20 32 17z" fill="#FFC266" />
     </svg>
