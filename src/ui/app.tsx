@@ -1,6 +1,6 @@
 import { Component, render } from 'preact';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useLayoutEffect } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { Core } from '../core/types';
 import { Btn, Modal } from './components';
 import { Icon, Lamp } from './icons';
@@ -51,12 +51,13 @@ function Bar({ cur, root, layout }: { cur: string; root: boolean; layout: Layout
   if (cur === 'onboarding' || (!root && layout !== 'desk')) return null;
   const phone = layout === 'phone';
   const items = phone ? TABS.map((t) => NAV.filter((n) => n.n === t)[0]) : NAV;
+  const [shut, setShut] = useState(false);
   return (
-    <nav class={phone ? 'tabbar' : 'rail'} data-bar={phone ? 'down' : 'left'} data-group data-mem data-lock={phone ? '' : 'ud'} aria-label="Разделы">
+    <nav class={phone ? 'tabbar' : cx('rail', shut && 'shut')} onMouseLeave={() => setShut(false)} data-bar={phone ? 'down' : 'left'} data-group data-mem data-lock={phone ? '' : 'ud'} aria-label="Разделы">
       {!phone && <div class="rail-logo"><Lamp /><b>Хоум Бокс<br />Лампа</b></div>}
       {items.map((i) => (
         <button type="button" key={i.n} data-f data-k={'nav' + i.n} data-current={i.n === cur ? '' : undefined} aria-current={i.n === cur ? 'page' : undefined} class={cx('nav-i', i.n === cur && 'on')}
-          onClick={() => { if (root && i.n === cur) { scrollTop(); return; } router.root(i.n); if (ui.tv) (document.activeElement as HTMLElement).blur(); }}><Icon n={i.icon} /><span>{i.label}</span></button>
+          onClick={() => { if (root && i.n === cur) { scrollTop(); return; } router.root(i.n); if (ui.tv) (document.activeElement as HTMLElement).blur(); else setShut(true); }}><Icon n={i.icon} /><span>{i.label}</span></button>
       ))}
     </nav>
   );
