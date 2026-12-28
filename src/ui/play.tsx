@@ -115,6 +115,9 @@ function Preload({ src, file, go, close }: { src: Source; file: TorrFile; go: ()
 
 /** Re-adds the remembered link to TorrServer and plays from the saved position. */
 export function resume(e: HistoryEntry) {
+  // Play on top of the title page, so leaving the player lands on the card (cast, description, other torrents), not on Home.
+  const cur = router.current() as any;
+  if (!(cur && cur.name === 'title' && cur.ref && cur.ref.id === e.card.id && cur.ref.type === e.card.type)) router.push({ name: 'title', ref: { type: e.card.type, id: e.card.id }, card: e.card });
   const link = magnetOf(e);
   if (!link) { router.push({ name: 'torrents', card: e.card, season: e.season, episode: e.episode }); return; }
   if (isDirect(e.link)) { void run([{ url: e.link!, title: e.card.title, subtitle: e.episode != null ? `Сезон ${e.season || 1}, серия ${e.episode}` : undefined, card: e.card, season: e.season, episode: e.episode, poster: e.card.backdrop || e.card.poster, startAt: e.position }], 0, { hash: '', title: e.torrentTitle || e.card.title, card: e.card }); return; }
