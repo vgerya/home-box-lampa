@@ -265,3 +265,4 @@ h1, h2, h3 { font-weight: 600; }
 .failover { display: inline-flex; align-items: center; } .acts > .failover > .btn { margin: 0; } .failover .res { min-height: 2.75rem; padding: 0 .9rem; }
 
 .ghelp { margin: .6rem 0 1rem; } .ghelp ol { margin: .4rem 0; padding-left: 1.4rem; } .ghelp li { margin: .45rem 0; line-height: 1.4; } .ghelp li .btn { margin-left: .4rem; vertical-align: middle; } .ghelp .url { color: var(--amber); word-break: break-all; }
+.tr.seen { box-shadow: inset .2rem 0 0 var(--amber); } .tr-seen { display: flex; align-items: center; margin: .1rem 0 .15rem; color: var(--amber); font-size: var(--fs-s); font-weight: 600; } .tr-seen .ic { width: 1em; height: 1em; margin-right: .35rem; }
