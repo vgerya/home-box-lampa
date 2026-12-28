@@ -30,7 +30,7 @@ export function Torrents({ card, season: s0, episode, mode = 'watch' }: { card: 
   const voices = useMemo(() => {
     const n: Record<string, number> = {};
     res.forEach((r) => r.info.voices.forEach((v) => { n[v] = (n[v] || 0) + 1; }));
-    return Object.keys(n).sort((a, b) => n[b] - n[a]);
+    return Object.keys(n).sort((a, b) => (b === UA ? 1 : 0) - (a === UA ? 1 : 0) || n[b] - n[a]);
   }, [res]);
   // Releases already played on any device: history entries carry the torrent hash and sync through Google Drive.
   const seen = useMemo(() => {
@@ -55,7 +55,7 @@ export function Torrents({ card, season: s0, episode, mode = 'watch' }: { card: 
       {(res.length > 0 || (q.data && season)) && <div class="filters" data-group data-mem data-scroll="x">
         {card.type === 'tv' && <Pick title="Сезон" value={season} onPick={setSeason} opts={[{ v: '', label: 'Все' }].concat(seasons.map((x) => ({ v: String(x), label: String(x) })))} />}
         <PickMany title="Качество" value={qual} onPick={setQual} opts={[{ v: '', label: 'Любое' }].concat(['2160p', '1080p', '720p', '480p'].filter((x) => qual.split(',').indexOf(x) >= 0 || res.some((r) => r.info.quality === x)).map((x) => ({ v: x, label: Q_LABEL[x] })))} />
-        <Pick title="Озвучка" value={voice} onPick={setVoice} opts={[{ v: '', label: 'Любая' }].concat(voices.map((x) => ({ v: x, label: x })))} />
+        <Pick title="Озвучка" value={voice} onPick={setVoice} opts={[{ v: '', label: 'Любая' }].concat(voices.map((x) => ({ v: x, label: x === UA ? 'Украинская' : x })))} />
         <Pick title="Сначала" value={sort} def="seeds" onPick={setSort} opts={[{ v: 'seeds', label: 'Больше раздающих' }, { v: 'size', label: 'Больше размер' }, { v: 'date', label: 'Новые' }]} />
         <Btn kind="plain" icon="refresh" label="Искать заново" onClick={q.reload} />
       </div>}
@@ -82,18 +82,23 @@ export function More({ onMore }: { onMore: () => void }) {
   return <div ref={ref} class="more-line" />;
 }
 
+/** Ukrainian audio gets its own flag-coloured badge so it is visible at a glance. */
+const UA = 'Украинский';
+
 function TorrentRow({ r, seen, card, season, episode, dl, af }: { r: TorrentResult; seen?: HistoryEntry; card: Card; season?: number; episode?: number; dl: boolean; af: boolean }) {
   const [st, setSt] = useState<'' | 'busy' | 'ok'>(''), [w, setW] = useState(false);
   const i = r.info, st2 = seasonText(i), warn = core.platform.id === 'tizen' ? tvWarnings(i) : [];
   const direct = !!r.webSeed && !!core.torrents.directPlay;
   const watch = () => { if (direct) { setW(true); void playDirect(r, card).then(() => setW(false)); return; } if (!needTorrserver()) router.push({ name: 'files', title: r.title, link: r.link, card, season, episode }); };
   const load = () => { setSt('busy'); sendDownload(r.link, card).then((ok) => setSt(ok ? 'ok' : '')); };
-  const lead = [st2, i.voices.slice(0, 2).join(', ') + (i.voices.length > 2 ? ` и ещё ${i.voices.length - 2}` : '')].filter(Boolean);
+  const ua = i.voices.indexOf(UA) >= 0, rest = i.voices.filter((v) => v !== UA);
+  const lead = [st2].filter(Boolean);
   return (
     <div class={cx('tr', seen && 'seen')} role="listitem">
       <div class={cx('tr-q', i.quality === '2160p' && 'uhd')}>{(i.quality && Q_LABEL[i.quality]) || '?'}<small>{[i.source].filter(Boolean).join('')}</small></div>
       <div class="tr-m">
         <h3>{lead.length ? lead.map((x, n) => <span key={n} class={n || !st2 ? 'v' : 's'}>{x}</span>) : <span class="v">{r.title}</span>}</h3>
+        {(ua || rest.length > 0) && <p class="tr-v">{ua && <span class="ua" aria-label="Украинская озвучка"><i />Українська</span>}{rest.map((v) => <span key={v}>{v}</span>)}</p>}
         {seen && <p class="tr-seen"><Icon n="check" />{seenText(seen)}</p>}
         {lead.length > 0 && <p class="tr-t">{r.title}</p>}
         <div class="tr-f">
