@@ -126,7 +126,15 @@ public class MainActivity extends ComponentActivity {
             page = reply;
             if (message.getType() == WebMessageCompat.TYPE_STRING) handle(message.getData());
         });
-        web.loadUrl(START);
+        web.loadUrl(isTv() ? START + "?tv=1" : START);
+    }
+
+    /** Android TV, Google TV and set-top boxes: the page switches to its remote-control (10-foot) layout. */
+    private boolean isTv() {
+        android.app.UiModeManager ui = (android.app.UiModeManager) getSystemService(UI_MODE_SERVICE);
+        PackageManager pm = getPackageManager();
+        return (ui != null && ui.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION)
+            || pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || !pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
     }
 
     private void bars(boolean show) {

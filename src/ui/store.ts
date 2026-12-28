@@ -11,7 +11,7 @@ const layoutSubs = new Set<() => void>();
 export function initStore(c: Core, force?: Layout) {
   core = c;
   const calc = () => {
-    const l: Layout = force || (c.platform.id === 'tizen' ? 'tv' : window.innerWidth < 700 ? 'phone' : 'desk');
+    const l: Layout = force || (c.platform.id === 'tizen' || (c.platform.id === 'android' && /[?&]tv=1\b/.test(location.search)) ? 'tv' : window.innerWidth < 700 ? 'phone' : 'desk');
     if (l === ui.layout && document.documentElement.classList.contains(l)) return;
     ui.layout = l; ui.tv = l === 'tv';
     const h = document.documentElement.classList;

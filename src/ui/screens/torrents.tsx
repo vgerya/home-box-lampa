@@ -84,7 +84,7 @@ export function More({ onMore }: { onMore: () => void }) {
 
 function TorrentRow({ r, seen, card, season, episode, dl, af }: { r: TorrentResult; seen?: HistoryEntry; card: Card; season?: number; episode?: number; dl: boolean; af: boolean }) {
   const [st, setSt] = useState<'' | 'busy' | 'ok'>(''), [w, setW] = useState(false);
-  const i = r.info, st2 = seasonText(i), warn = core.platform.id === 'tizen' || ui.tv ? tvWarnings(i) : [];
+  const i = r.info, st2 = seasonText(i), warn = core.platform.id === 'tizen' ? tvWarnings(i) : [];
   const direct = !!r.webSeed && !!core.torrents.directPlay;
   const watch = () => { if (direct) { setW(true); void playDirect(r, card).then(() => setW(false)); return; } if (!needTorrserver()) router.push({ name: 'files', title: r.title, link: r.link, card, season, episode }); };
   const load = () => { setSt('busy'); sendDownload(r.link, card).then((ok) => setSt(ok ? 'ok' : '')); };
