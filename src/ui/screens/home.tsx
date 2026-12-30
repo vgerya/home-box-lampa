@@ -1,3 +1,4 @@
+import { ProfileButton } from './profiles';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Card, HistoryEntry } from '../../core/types';
 import { Btn, Empty, Fail, Near, PosterStrip, SkeletonStrip, Strip, WideCard, openCard } from '../components';
@@ -41,7 +42,7 @@ export function Home() {
   );
   return (
     <main class="screen home" {...attrs} data-scroll="y">
-      {ui.layout === 'phone' && <div class="topbar"><Lamp /><b>Хоум Бокс Лампа</b><Btn kind="plain" icon="tv" label="Каналы" onClick={() => router.push({ name: 'channels' })} /><Btn kind="plain" icon="gear" label="Настройки" onClick={() => router.push({ name: 'settings' })} /></div>}
+      {ui.layout === 'phone' && <div class="topbar"><Lamp /><b>Хоум Бокс Лампа</b><ProfileButton /><Btn kind="plain" icon="tv" label="Каналы" onClick={() => router.push({ name: 'channels' })} /><Btn kind="plain" icon="gear" label="Настройки" onClick={() => router.push({ name: 'settings' })} /></div>}
       {!(q.error && !rows.length) && <div class="hero"><Backdrop card={cur && cur.card} /><Stage cur={cur} /></div>}
       {body}
     </main>

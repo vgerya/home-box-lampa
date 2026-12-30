@@ -23,6 +23,7 @@ import { Channels } from './screens/channels';
 import { My } from './screens/my';
 import { SettingsScreen } from './screens/settings';
 import { Onboarding, onb } from './screens/onboarding';
+import { ProfileButton, Profiles } from './screens/profiles';
 
 function view(e: Entry) {
   switch (e.name) {
@@ -39,6 +40,7 @@ function view(e: Entry) {
     case 'torrents': return <Torrents card={e.card} season={e.season} episode={e.episode} mode={e.mode} />;
     case 'files': return <Files {...e} />;
     case 'onboarding': return <Onboarding />;
+    case 'profiles': return <Profiles start={e.start} />;
   }
 }
 const NAV: { n: RootName; icon: string; label: string }[] = [
@@ -48,13 +50,14 @@ const NAV: { n: RootName; icon: string; label: string }[] = [
 const TABS = ['home', 'catalog', 'search', 'downloads', 'my'];
 
 function Bar({ cur, root, layout }: { cur: string; root: boolean; layout: Layout }) {
-  if (cur === 'onboarding' || (!root && layout !== 'desk')) return null;
+  if (cur === 'onboarding' || cur === 'profiles' || (!root && layout !== 'desk')) return null;
   const phone = layout === 'phone';
   const items = phone ? TABS.map((t) => NAV.filter((n) => n.n === t)[0]) : NAV;
   const [shut, setShut] = useState(false);
   return (
     <nav class={phone ? 'tabbar' : cx('rail', shut && 'shut')} onMouseLeave={() => setShut(false)} data-bar={phone ? 'down' : 'left'} data-group data-mem data-lock={phone ? '' : 'ud'} aria-label="Разделы">
       {!phone && <div class="rail-logo"><Lamp /><b>Хоум Бокс<br />Лампа</b></div>}
+      {!phone && <ProfileButton rail />}
       {items.map((i) => (
         <button type="button" key={i.n} data-f data-k={'nav' + i.n} data-current={i.n === cur ? '' : undefined} aria-current={i.n === cur ? 'page' : undefined} class={cx('nav-i', i.n === cur && 'on')}
           onClick={() => { if (root && i.n === cur) { scrollTop(); return; } router.root(i.n); if (ui.tv) (document.activeElement as HTMLElement).blur(); else setShut(true); }}><Icon n={i.icon} /><span>{i.label}</span></button>
@@ -80,10 +83,10 @@ function App() {
   const o = useOverlays(), root = NAV.some((n) => n.n === cur.name) && router.depth() === 1;
   const bar = NAV.some((n) => n.n === cur.name) ? cur.name : router.rootName();
   return (
-    <div class={cx('app', !root && 'deep', cur.name === 'onboarding' && 'bare', (cur.name === 'home' || cur.name === 'title') && 'pic')} key={layout}>
+    <div class={cx('app', !root && 'deep', (cur.name === 'onboarding' || cur.name === 'profiles') && 'bare', (cur.name === 'home' || cur.name === 'title') && 'pic')} key={layout}>
       <Room />
       {list.map((e) => <Active.Provider key={e.key} value={e.key === cur.key}><Guard>{view(e)}</Guard></Active.Provider>)}
-      <Bar cur={cur.name === 'onboarding' ? 'onboarding' : bar} root={root} layout={layout} />
+      <Bar cur={cur.name === 'onboarding' || cur.name === 'profiles' ? cur.name : bar} root={root} layout={layout} />
       {o.dialogs.map((d) => <div key={d.id}>{d.node(d.close)}</div>)}
       <div class="toasts" role="status" aria-live="polite">{o.toasts.map((t) => <div key={t.id} class={cx('toast', t.kind)}><Icon n={t.kind === 'bad' ? 'warn' : 'check'} />{t.text}</div>)}</div>
     </div>
@@ -105,7 +108,8 @@ export function mount(c: Core, el: HTMLElement, o: { layout?: Layout } = {}) {
   initStore(c, o.layout);
   const id = c.platform.id;
   const fresh = !lsGet('hb.onboarded') && !c.settings.get().torrserverUrl;
-  router.init(fresh ? { name: 'onboarding' } : { name: 'home' }, { keepRoots: ui.tv ? 2 : 4, browserHistory: id === 'web' });
+  // «Кто смотрит?» first, like Netflix, once a second profile exists
+  router.init(fresh ? { name: 'onboarding' } : c.profiles.list().length > 1 ? { name: 'profiles', start: true } : { name: 'home' }, { keepRoots: ui.tv ? 2 : 4, browserHistory: id === 'web' });
   initNav({ tv: ui.tv, onBack, exit: () => { if (id === 'android') c.platform.exit(); } });
   c.platform.onBack(() => (isSuspended() ? true : back()));
   render(<App />, el);

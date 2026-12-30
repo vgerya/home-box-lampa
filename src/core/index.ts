@@ -29,7 +29,7 @@ export function createCore(platform: Platform): Core {
 
   const settings = createSettings(store, (local) => { emit('settings'); if (local) schedule(10000); });
   // while a film is playing the position changes all the time: once in half a minute is enough
-  const library = createLibrary(store, (kind) => { emit('library'); schedule(kind === 'list' ? 10000 : 30000); });
+  const library = createLibrary(store, (kind) => { emit('library'); if (kind !== 'switch') schedule(kind === 'list' ? 10000 : 30000); });
   const catalog = createCatalog(http, settings.get, store, library);
   let noteHealth: HealthNote = () => undefined;
   const torrserver = createTorrserver(http, settings.get, library, (id, h) => noteHealth(id, h));
@@ -69,6 +69,7 @@ export function createCore(platform: Platform): Core {
         if (e.hash && e.fileIndex !== undefined && isWatched(e)) torrserver.markViewed(e.hash, e.fileIndex, e.position);
       },
     },
+    profiles: library.profiles,
     sync: sync.api,
     discovery: { scan: (onFound, onProgress, signal) => discovery.scan(onFound, onProgress, signal) },
     pairing: createPairing(platform, http, settings, discovery, sync),

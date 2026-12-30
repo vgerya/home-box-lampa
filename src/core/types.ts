@@ -135,11 +135,17 @@ export interface Core {
     progress(ref: MediaRef, season?: number, episode?: number): HistoryEntry | undefined;
     saveProgress(e: Omit<HistoryEntry, 'updatedAt'>): void; removeHistory(ref: MediaRef): void; clearHistory(): void;
   };
+  /** Who is watching: each profile has its own favourites, «later» list and history. Settings are shared. */
+  profiles: {
+    list(): Profile[]; current(): Profile; use(id: string): void;
+    add(name: string): Profile; update(id: string, p: { name?: string; color?: number }): void; remove(id: string): void;
+  };
   sync: { status(): SyncStatus; connect(onCode: (c: DeviceCode) => void, signal?: AbortSignal): Promise<void>; now(): Promise<void>; disconnect(): Promise<void> };
   discovery: { scan(onFound: (f: Found) => void, onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<Found[]> };
   pairing: { canHost(): boolean; host(): Promise<{ code: string; expiresAt: number; stop(): void }>; receive(code: string, url?: string): Promise<void> };
   dispose?(): void; // stop timers and flush storage
 }
+export interface Profile { id: string; name: string; color: number; main: boolean }
 export interface HttpRequest { url: string; method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number; signal?: AbortSignal }
 export interface HttpResponse { status: number; headers: Record<string, string>; text: string; finalUrl?: string }
 export interface Platform {

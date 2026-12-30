@@ -4,6 +4,7 @@ export type RootName = 'home' | 'catalog' | 'search' | 'channels' | 'downloads' 
 export type Route =
   | { name: RootName; section?: string }
   | { name: 'onboarding' }
+  | { name: 'profiles'; start?: boolean }
   | { name: 'grid'; rowId: string; title: string }
   | { name: 'title'; ref: MediaRef; card?: Card }
   | { name: 'person'; person: PersonRef }

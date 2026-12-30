@@ -79,7 +79,7 @@ export function createMockCore(o: MockOpts): T.Core & { log: string[] } {
   };
   const now = Date.now(), H = (i: number, pos: number, dur: number, ago: number, s?: number, e?: number): T.HistoryEntry => ({ card: CARDS[i], position: pos, duration: dur, updatedAt: now - ago * 3600000, season: s, episode: e, hash: 'aa' + i, fileIndex: e || 1, link: 'magnet:?xt=urn:btih:aa' + i + (s ? '&tv=1' : ''), torrentTitle: CARDS[i].title });
   let hist = o.empty ? [] : [H(0, 1720, 3120, 2, 2, 4), H(4, 4100, 7440, 20), H(5, 610, 2880, 28, 1, 7), H(14, 2300, 3300, 50, 1, 2), H(1, 900, 6900, 90), H(0, 3100, 3120, 26, 2, 3), H(0, 3110, 3120, 50, 2, 2), H(0, 3100, 3120, 51, 2, 1), H(9, 6400, 6420, 200)];
-  const lists: Record<T.ListName, T.Card[]> = o.empty ? { favorite: [], later: [] } : { favorite: [CARDS[0], CARDS[4], CARDS[12], CARDS[11], CARDS[14]], later: [CARDS[7], CARDS[25], CARDS[2]] };
+  let lists: Record<T.ListName, T.Card[]> = o.empty ? { favorite: [], later: [] } : { favorite: [CARDS[0], CARDS[4], CARDS[12], CARDS[11], CARDS[14]], later: [CARDS[7], CARDS[25], CARDS[2]] };
   let sync: T.SyncStatus = { state: 'off' };
   const guard = async (ms: number) => { await wait(ms); if (o.fail) throw new Error('Источник не ответил за 10 секунд. Проверьте интернет или прокси каталога.'); };
   const same = (a: T.MediaRef, b: T.MediaRef) => a.type === b.type && a.id === b.id;
@@ -162,6 +162,19 @@ export function createMockCore(o: MockOpts): T.Core & { log: string[] } {
       progress: (r, s, e) => hist.filter((h) => same(h.card, r) && h.season === s && h.episode === e)[0],
       saveProgress: (e) => { hist = [{ ...e, updatedAt: Date.now() }].concat(hist.filter((h) => !(same(h.card, e.card) && h.season === e.season && h.episode === e.episode))); emit('library'); }, removeHistory: (r) => { hist = hist.filter((h) => !same(h.card, r)); emit('library'); }, clearHistory: () => { hist = []; emit('library'); },
     },
+    profiles: (() => {
+      let profs: T.Profile[] = [{ id: 'main', name: 'Виталий', color: 0, main: true }].concat(o.empty ? [] : [{ id: 'p1', name: 'Аня', color: 5, main: false }, { id: 'p2', name: 'Дети', color: 3, main: false }]);
+      let cur = 'main';
+      const bag: Record<string, { lists: typeof lists; hist: typeof hist }> = {};
+      const api: T.Core['profiles'] = {
+        list: () => profs.slice(), current: () => profs.filter((p) => p.id === cur)[0] || profs[0],
+        use: (id) => { if (id === cur) return; bag[cur] = { lists, hist }; const b = bag[id] || { lists: { favorite: id === 'p2' ? [CARDS[3], CARDS[9]] : [], later: [] }, hist: [] }; lists = b.lists; hist = b.hist; cur = id; emit('library'); },
+        add: (name) => { const used = profs.map((p) => p.color); let c = 0; while (used.indexOf(c) >= 0 && c < 7) c++; const p = { id: 'p' + Date.now(), name: name.trim() || 'Профиль ' + (profs.length + 1), color: c, main: false }; profs = profs.concat([p]); emit('library'); return p; },
+        update: (id, q) => { profs = profs.map((p) => (p.id === id ? { ...p, ...(q.name && q.name.trim() ? { name: q.name.trim() } : {}), ...(q.color !== undefined ? { color: q.color } : {}) } : p)); emit('library'); },
+        remove: (id) => { if (id === 'main') return; profs = profs.filter((p) => p.id !== id); if (cur === id) api.use('main'); emit('library'); },
+      };
+      return api;
+    })(),
     sync: { status: () => sync, connect: async (cb, sig) => { await wait(500); cb({ userCode: 'KXTR-MVQZ', verificationUrl: 'https://www.google.com/device', expiresAt: Date.now() + 900000 }); await new Promise<void>((ok, no) => { const t = setTimeout(ok, 9000); if (sig) sig.addEventListener('abort', () => { clearTimeout(t); const e = new Error('Aborted'); e.name = 'AbortError'; no(e); }); }); sync = { state: 'idle', lastSync: Date.now(), account: 'home@example.com' }; emit('sync'); }, now: async () => { sync = { ...sync, state: 'syncing' }; emit('sync'); await wait(800); sync = { ...sync, state: 'idle', lastSync: Date.now() }; emit('sync'); }, disconnect: async () => { sync = { state: 'off' }; emit('sync'); } },
     discovery: { scan: async (f, p, sig) => { const all: T.Found[] = [{ kind: 'torrserver', url: 'http://192.168.1.20:8090', label: 'TorrServer MatriX.134' }, { kind: 'jackett', url: 'http://192.168.1.20:9117', label: 'Jackett' }, { kind: 'qbittorrent', url: 'http://192.168.1.20:8080', label: 'qBittorrent' }]; for (let i = 1; i <= 20; i++) { await wait(120); if (sig && sig.aborted) break; if (p) p(i * 13, 260); if (i === 6) f(all[0]); if (i === 11) f(all[1]); if (i === 14) f(all[2]); } return all; } },
     pairing: { canHost: () => o.layout !== 'desk', host: async () => { await wait(300); return { code: '482 917', expiresAt: Date.now() + 300000, stop: () => {} }; }, receive: async (c) => { await wait(900); if (c.replace(/\D/g, '') !== '482917') throw new Error('Код не подошёл или устарел. Проверьте, что оба устройства в одной сети.'); setS({ torrserverUrl: 'http://192.168.1.20:8090' }); } },
